@@ -20,6 +20,10 @@ public class TkTiktokOnePublishDO extends TenantBaseDO {
     private String anchorName;
     private String videoId;
     private String videoUrl;
+    private String officialInviteLink;
+    private String campaignId;
+    private String partnerCampaignId;
+    private String inviteLinkSource;
     private Boolean projectConfirmed;
     private Boolean anchorConfirmed;
 }

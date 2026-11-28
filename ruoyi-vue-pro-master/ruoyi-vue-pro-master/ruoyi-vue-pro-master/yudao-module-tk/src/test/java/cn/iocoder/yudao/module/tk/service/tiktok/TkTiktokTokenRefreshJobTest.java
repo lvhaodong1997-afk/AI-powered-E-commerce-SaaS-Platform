@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.tk.service.tiktok;
 
 import cn.iocoder.yudao.module.tk.service.open.tiktok.TkOpenTiktokConnectionTokenService;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokBusinessTokenService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -17,6 +18,7 @@ class TkTiktokTokenRefreshJobTest {
         TkTiktokTokenRefreshJob job = new TkTiktokTokenRefreshJob();
         ReflectionTestUtils.setField(job, "tokenService", tokenService);
         ReflectionTestUtils.setField(job, "openConnectionTokenService", mock(TkOpenTiktokConnectionTokenService.class));
+        ReflectionTestUtils.setField(job, "businessTokenService", mock(TkTiktokBusinessTokenService.class));
 
         job.refreshExpiringTokens();
 
@@ -32,6 +34,7 @@ class TkTiktokTokenRefreshJobTest {
         TkTiktokTokenRefreshJob job = new TkTiktokTokenRefreshJob();
         ReflectionTestUtils.setField(job, "tokenService", tokenService);
         ReflectionTestUtils.setField(job, "openConnectionTokenService", openConnectionTokenService);
+        ReflectionTestUtils.setField(job, "businessTokenService", mock(TkTiktokBusinessTokenService.class));
 
         job.refreshExpiringTokens();
 
@@ -48,6 +51,7 @@ class TkTiktokTokenRefreshJobTest {
         TkTiktokTokenRefreshJob job = new TkTiktokTokenRefreshJob();
         ReflectionTestUtils.setField(job, "tokenService", tokenService);
         ReflectionTestUtils.setField(job, "openConnectionTokenService", openConnectionTokenService);
+        ReflectionTestUtils.setField(job, "businessTokenService", mock(TkTiktokBusinessTokenService.class));
 
         job.refreshExpiringTokens();
 

@@ -59,4 +59,8 @@ public interface ErrorCodeConstants {
     ErrorCode TK_OPEN_OCR_AI_FAILED = new ErrorCode(1_060_000_052, "图片文字识别服务暂不可用，请稍后重试");
     ErrorCode TK_PAYMENT_QUOTE_REJECTED = new ErrorCode(1_060_000_053, "报价已被渠道拒绝，请重新选择套餐或购买数量");
 
+    ErrorCode TK_TIKTOK_BUSINESS_ACCOUNT_NOT_EXISTS = new ErrorCode(1_060_000_054, "TikTok 商务发布账号不存在");
+    ErrorCode TK_TIKTOK_BUSINESS_AUTH_SESSION_NOT_EXISTS = new ErrorCode(1_060_000_055, "TikTok 商务发布授权会话不存在或已过期");
+    ErrorCode TK_TIKTOK_BUSINESS_CONFIG_MISSING = new ErrorCode(1_060_000_056, "TikTok 商务发布配置缺失：{}");
+
 }

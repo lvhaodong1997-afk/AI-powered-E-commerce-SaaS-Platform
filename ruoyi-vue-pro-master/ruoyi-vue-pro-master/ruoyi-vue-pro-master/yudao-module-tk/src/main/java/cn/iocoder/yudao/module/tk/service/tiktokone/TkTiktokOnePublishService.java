@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokOnePublishMapper;
 import cn.iocoder.yudao.module.tk.service.generation.TkGenerationTaskService;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
+import cn.hutool.core.util.StrUtil;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
@@ -66,7 +67,8 @@ public class TkTiktokOnePublishService {
                 mapper.selectPage(param, visible(scope).orderByDesc(TkTiktokOnePublishDO::getId)));
         return new PageResult<>(page.getList().stream().map(row -> new Record(row.getId(),
                 row.getGenerationTaskId(), row.getTiktokUsername(), row.getProjectName(), row.getAnchorName(),
-                row.getVideoUrl(), row.getProjectConfirmed(), row.getAnchorConfirmed(), row.getCreateTime()))
+                row.getVideoUrl(), row.getOfficialInviteLink(), row.getCampaignId(), row.getPartnerCampaignId(),
+                row.getInviteLinkSource(), row.getProjectConfirmed(), row.getAnchorConfirmed(), row.getCreateTime()))
                 .collect(Collectors.toList()), page.getTotal());
     }
 
@@ -104,7 +106,33 @@ public class TkTiktokOnePublishService {
         });
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    public void saveInviteLink(Long id, String officialInviteLink, String campaignId, String partnerCampaignId) {
+        TkUserScope scope = tenantScope();
+        TenantUtils.execute(scope.getTenantId(), () -> {
+            TkTiktokOnePublishDO task = mapper.selectOne(visible(scope).eq(TkTiktokOnePublishDO::getId, id)
+                    .last("FOR UPDATE"));
+            if (task == null) {
+                throw invalidParamException("合作发布任务不存在");
+            }
+            dataScope.validateWritable(task.getTenantId(), task.getCompanyId());
+            try {
+                task.setOfficialInviteLink(TkTiktokOneInviteLinkRules.requireOfficialInviteLink(officialInviteLink));
+                task.setCampaignId(TkTiktokOneInviteLinkRules.normalizeCampaignId(campaignId));
+                task.setPartnerCampaignId(TkTiktokOneInviteLinkRules.normalizeCampaignId(partnerCampaignId));
+            } catch (IllegalArgumentException ex) {
+                throw invalidParamException(ex.getMessage());
+            }
+            task.setInviteLinkSource(StrUtil.blankToDefault(task.getInviteLinkSource(), "MANUAL"));
+            if (!"TCM_CAMPAIGN".equals(task.getInviteLinkSource())) {
+                task.setInviteLinkSource("MANUAL");
+            }
+            mapper.updateById(task);
+        });
+    }
+
     private TkUserScope tenantScope() {
+
         TkUserScope scope = dataScope.getCurrentScope();
         if (!scope.hasTenantScope()) {
             throw invalidParamException("请先选择租户");
@@ -149,6 +177,10 @@ public class TkTiktokOnePublishService {
         String projectName;
         String anchorName;
         String videoUrl;
+        String officialInviteLink;
+        String campaignId;
+        String partnerCampaignId;
+        String inviteLinkSource;
         Boolean projectConfirmed;
         Boolean anchorConfirmed;
         LocalDateTime createTime;

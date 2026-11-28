@@ -319,6 +319,37 @@ export const TkTiktokAccountApi = {
   }
 }
 
+export interface TkTiktokBusinessAccountVO {
+  id: number
+  openId?: string
+  displayName?: string
+  username?: string
+  avatarUrl?: string
+  scopes?: string
+  accessTokenExpireTime?: string
+  refreshTokenExpireTime?: string
+  tokenStatus?: string
+  authStatus?: string
+  lastAuthTime?: string
+  failReason?: string
+  status?: number
+}
+
+export const TkTiktokBusinessAccountApi = {
+  getPage: async (params: any) => {
+    return await request.get({ url: '/tk/tiktok-business-account/page', params })
+  },
+  authorizeByRedirect: async (data: any = {}) => {
+    return await request.post({ url: '/tk/tiktok-business-auth/redirect-url', data })
+  },
+  getUrlProperty: async () => {
+    return await request.get({ url: '/tk/tiktok-business-auth/url-property' })
+  },
+  unbind: async (id: number) => {
+    return await request.delete({ url: '/tk/tiktok-business-account/unbind', params: { id } })
+  }
+}
+
 export const TkTiktokAccountGroupApi = {
   getPage: async (params: any) => {
     return await request.get({ url: '/tk/tiktok-account-group/page', params })

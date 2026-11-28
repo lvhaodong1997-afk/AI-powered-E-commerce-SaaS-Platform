@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.tk.controller.admin.tiktok;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.TkTiktokOneInviteLinkSaveReqVO;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOnePublishService;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOnePublishService.Confirmation;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOnePublishService.Create;
@@ -38,6 +39,15 @@ public class TkTiktokOnePublishController {
     @PreAuthorize("@ss.hasPermission('tk:tiktok-publish:create')")
     public CommonResult<Boolean> confirm(@PathVariable Long id, @Valid @RequestBody Confirmation request) {
         service.confirm(id, request);
+        return success(true);
+    }
+
+    @PostMapping("/{id}/invite-link")
+    @PreAuthorize("@ss.hasPermission('tk:tiktok-publish:create')")
+    public CommonResult<Boolean> saveInviteLink(@PathVariable Long id,
+                                                @Valid @RequestBody TkTiktokOneInviteLinkSaveReqVO request) {
+        service.saveInviteLink(id, request.getOfficialInviteLink(), request.getCampaignId(),
+                request.getPartnerCampaignId());
         return success(true);
     }
 }

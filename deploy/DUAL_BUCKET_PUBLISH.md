@@ -61,3 +61,7 @@ flowchart TD
 回滚时切回原 release 和配置，增量表/可空字段保留以兼容旧版本；不回滚业务任务状态、不删除素材。权限收敛不随应用回滚恢复公共写入。
 
 验收应覆盖素材桶授权读取、发布桶新 MP4/JPEG 匿名 GET/Range、跨桶复制、生成最终输出与内部附件分流、上传会话和清理、发布初始化幂等。存储验收不等于真实 TikTok 发帖成功，实际发布需使用授权账号另行验证。
+
+## TikTok API for Business URL property
+
+The publish domain `https://tkpublish.fnn.net.cn` (bucket `tk-video-create`) should be verified as a Business URL property, kept separate from Content Posting `TIKTOK/verified-pull-domain`. See `docs/api/tiktok-business-organic-auth.md`.

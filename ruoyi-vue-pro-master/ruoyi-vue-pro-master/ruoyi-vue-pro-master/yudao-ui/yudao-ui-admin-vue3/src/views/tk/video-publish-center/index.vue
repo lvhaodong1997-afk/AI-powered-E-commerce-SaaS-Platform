@@ -96,6 +96,9 @@
           <el-button type="success" plain @click="startQrAuth" v-hasPermi="['tk:tiktok-account:authorize']">
             <Icon icon="ep:full-screen" class="mr-5px" /> 二维码授权
           </el-button>
+          <el-button type="warning" plain @click="startBusinessAuth" v-hasPermi="['tk:tiktok-account:authorize']">
+            <Icon icon="ep:briefcase" class="mr-5px" /> 商务发布授权
+          </el-button>
           <el-button type="primary" @click="openUploadPublishDrawer" v-hasPermi="['tk:tiktok-publish:create']">
             <Icon icon="ep:upload" class="mr-5px" /> 上传素材发布
           </el-button>
@@ -246,6 +249,56 @@
         </el-table-column>
       </el-table>
       <Pagination :total="accountTotal" v-model:page="accountQuery.pageNo" v-model:limit="accountQuery.pageSize" @pagination="getAccountList" />
+
+      <el-divider />
+      <div class="section-head">
+        <h3>商务发布授权账号</h3>
+        <span class="sub-text">TikTok API for Business（Organic），与上方 Content Posting 普通发布授权分开存储</span>
+      </div>
+      <el-table v-loading="businessAccountLoading" :data="businessAccountList" stripe empty-text="暂无商务发布授权账号">
+        <el-table-column label="账号" min-width="220">
+          <template #default="scope">
+            <div class="account-cell">
+              <el-avatar :src="scope.row.avatarUrl" :size="34">{{ accountInitial(scope.row) }}</el-avatar>
+              <div>
+                <div class="main-title">{{ accountDisplayName(scope.row) }}</div>
+                <div class="sub-text">{{ scope.row.username || scope.row.openId }}</div>
+              </div>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="授权" width="110">
+          <template #default="scope">
+            <el-tag :type="scope.row.authStatus === 'AUTHORIZED' ? 'success' : 'info'">{{ authStatusLabel(scope.row.authStatus) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="Token" width="110">
+          <template #default="scope">
+            <el-tag :type="tokenStatusType(scope.row.tokenStatus)">{{ tokenStatusLabel(scope.row.tokenStatus) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="Access Token 到期" width="170">
+          <template #default="scope">{{ formatTimestamp(scope.row.accessTokenExpireTime) }}</template>
+        </el-table-column>
+        <el-table-column label="权限范围" min-width="180" show-overflow-tooltip>
+          <template #default="scope">{{ scope.row.scopes || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="失败原因" min-width="180" show-overflow-tooltip>
+          <template #default="scope">{{ scope.row.failReason || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="scope">
+            <el-button
+              v-if="scope.row.authStatus === 'AUTHORIZED' || scope.row.tokenStatus === 'VALID'"
+              link
+              type="danger"
+              @click="unbindBusinessAccount(scope.row)"
+              v-hasPermi="['tk:tiktok-account:update']"
+            >解绑</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <Pagination :total="businessAccountTotal" v-model:page="businessAccountQuery.pageNo" v-model:limit="businessAccountQuery.pageSize" @pagination="getBusinessAccountList" />
 
       <el-divider />
       <div class="section-head">
@@ -755,6 +808,8 @@ import { useTkI18n } from '@/hooks/web/useTkI18n'
 import {
   TkOpenTiktokPublishQueueApi,
   TkTiktokAccountApi,
+  TkTiktokBusinessAccountApi,
+  type TkTiktokBusinessAccountVO,
   TkTiktokAccountGroupApi,
   TkTiktokPublishApi,
   TkVideoPublishCenterApi
@@ -781,6 +836,7 @@ const { tt, tText } = useTkI18n()
 const router = useRouter()
 const { currentRoute } = router
 const TIKTOK_AUTH_MESSAGE_TYPE = 'TK_TIKTOK_AUTH_RESULT'
+const TIKTOK_BUSINESS_AUTH_MESSAGE_TYPE = 'TK_TIKTOK_BUSINESS_AUTH_RESULT'
 const MAX_TIKTOK_VIDEO_SIZE = 1_000_000_000
 
 const formatAge = (seconds?: number) => {
@@ -865,6 +921,12 @@ const accountList = ref<TkTiktokAccountVO[]>([])
 const accountTotal = ref(0)
 const accountQueryFormRef = ref()
 const accountQuery = reactive({ pageNo: 1, pageSize: 10, keyword: undefined, tokenStatus: undefined, authStatus: undefined })
+
+const businessAccountLoading = ref(false)
+const businessAccountList = ref<TkTiktokBusinessAccountVO[]>([])
+const businessAccountTotal = ref(0)
+const businessAccountQuery = reactive({ pageNo: 1, pageSize: 10 })
+const businessAuthWindow = ref<Window | null>(null)
 
 const groupLoading = ref(false)
 const groupList = ref<TkTiktokAccountGroupVO[]>([])
@@ -1116,6 +1178,17 @@ const getAccountList = async () => {
   }
 }
 
+const getBusinessAccountList = async () => {
+  businessAccountLoading.value = true
+  try {
+    const data = await TkTiktokBusinessAccountApi.getPage(businessAccountQuery)
+    businessAccountList.value = data.list
+    businessAccountTotal.value = data.total
+  } finally {
+    businessAccountLoading.value = false
+  }
+}
+
 const getGroupList = async () => {
   groupLoading.value = true
   try {
@@ -1176,6 +1249,7 @@ const handleTabChange = () => {
   if (activeTab.value === 'videos') getVideoList()
   if (activeTab.value === 'accounts') {
     getAccountList()
+    getBusinessAccountList()
     getGroupList()
   }
   if (activeTab.value === 'tasks') getTaskList()
@@ -1188,10 +1262,22 @@ const refreshAll = async () => {
 }
 
 const handleRedirectAuthResult = async (event: MessageEvent) => {
+  const data = event.data as TkTiktokAuthMessage
+  if (businessAuthWindow.value && event.source === businessAuthWindow.value
+      && data?.source === 'tk-tiktok-business-auth' && data.type === TIKTOK_BUSINESS_AUTH_MESSAGE_TYPE) {
+    businessAuthWindow.value = null
+    if (data.success) {
+      activeTab.value = 'accounts'
+      message.success(data.message || '商务发布授权完成')
+      await getBusinessAccountList()
+      return
+    }
+    message.warning(data.message || '商务发布授权失败，请重新发起授权')
+    return
+  }
   if (!redirectAuthWindow.value || event.source !== redirectAuthWindow.value) {
     return
   }
-  const data = event.data as TkTiktokAuthMessage
   if (!data || data.source !== 'tk-tiktok-auth' || data.type !== TIKTOK_AUTH_MESSAGE_TYPE) {
     return
   }
@@ -1496,6 +1582,31 @@ const startRedirectAuth = async () => {
   }
 }
 
+const startBusinessAuth = async () => {
+  const data = await TkTiktokBusinessAccountApi.authorizeByRedirect({})
+  if (data.authorizeUrl) {
+    const authWindow = window.open(data.authorizeUrl, '_blank')
+    if (authWindow) {
+      businessAuthWindow.value = authWindow
+      message.success('已打开商务发布授权页')
+    } else {
+      message.warning('浏览器拦截了弹窗，请允许弹窗后重试')
+    }
+  } else {
+    message.warning(data.failReason || '商务发布授权配置不完整，请先填写 TIKTOK_BUSINESS 凭证和官方授权 URL')
+  }
+}
+
+const unbindBusinessAccount = async (row: TkTiktokBusinessAccountVO) => {
+  await message.confirm(
+    `确认解绑商务发布账号「${accountDisplayName(row)}」？这只清除 Business Organic Token，不影响普通发布授权。`,
+    '解绑确认'
+  )
+  await TkTiktokBusinessAccountApi.unbind(row.id)
+  message.success('商务发布账号已解绑')
+  await getBusinessAccountList()
+}
+
 const startQrAuth = async () => {
   const data = await TkTiktokAccountApi.authorizeByQrCode({})
   qrInfo.clientTicket = data.clientTicket
@@ -1741,7 +1852,7 @@ const displayVideoFileName = (url?: string) => {
   }
 }
 const accountDisplayName = (account: Partial<TkTiktokAccountVO>) => account.displayName || account.username || account.openId || ('Account #' + account.id)
-const accountInitial = (row: TkTiktokAccountVO) => accountDisplayName(row).slice(0, 1).toUpperCase()
+const accountInitial = (row: Partial<TkTiktokAccountVO> | Partial<TkTiktokBusinessAccountVO>) => accountDisplayName(row).slice(0, 1).toUpperCase()
 const accountOptionLabel = (account: TkTiktokAccountVO) => accountDisplayName(account)
 const groupOptionLabel = (group: TkTiktokAccountGroupVO) => group.name || ('Group #' + group.id)
 const authStatusLabel = (status?: string) => ({ AUTHORIZED: 'Authorized', UNAUTHORIZED: 'Unauthorized' })[status || ''] || status || '-'
@@ -1821,7 +1932,7 @@ onMounted(async () => {
     }
     activeTab.value = 'shop'
   } else {
-    await Promise.all([getOverview(), loadQueue(), getVideoList(), getAccountList(), getGroupList()])
+    await Promise.all([getOverview(), loadQueue(), getVideoList(), getAccountList(), getBusinessAccountList(), getGroupList()])
     startPublishStatusPolling()
     await loadRouteGeneration()
   }
