@@ -62,5 +62,10 @@ public interface ErrorCodeConstants {
     ErrorCode TK_TIKTOK_BUSINESS_ACCOUNT_NOT_EXISTS = new ErrorCode(1_060_000_054, "TikTok 商务发布账号不存在");
     ErrorCode TK_TIKTOK_BUSINESS_AUTH_SESSION_NOT_EXISTS = new ErrorCode(1_060_000_055, "TikTok 商务发布授权会话不存在或已过期");
     ErrorCode TK_TIKTOK_BUSINESS_CONFIG_MISSING = new ErrorCode(1_060_000_056, "TikTok 商务发布配置缺失：{}");
+    ErrorCode TK_TIKTOK_TTO_TCM_ACCOUNT_NOT_EXISTS = new ErrorCode(1_060_000_057, "TikTok 品牌 TCM 账号不存在或未授权");
+    ErrorCode TK_TIKTOK_TTO_TCM_AUTH_SESSION_NOT_EXISTS = new ErrorCode(1_060_000_058, "TikTok 品牌 TCM 授权会话不存在或已过期");
+    ErrorCode TK_TIKTOK_TTO_TCM_CONFIG_MISSING = new ErrorCode(1_060_000_059, "TikTok 品牌 TCM 配置缺失：{}");
+    ErrorCode TK_TIKTOK_ONE_ATTACH_NOT_EXISTS = new ErrorCode(1_060_000_060, "发布并挂载任务不存在");
+    ErrorCode TK_TIKTOK_ONE_ATTACH_RATE_LIMITED = new ErrorCode(1_060_000_061, "发布并挂载超过频率限制（每个商务账号每分钟 6 次、每天 15 次）");
 
 }

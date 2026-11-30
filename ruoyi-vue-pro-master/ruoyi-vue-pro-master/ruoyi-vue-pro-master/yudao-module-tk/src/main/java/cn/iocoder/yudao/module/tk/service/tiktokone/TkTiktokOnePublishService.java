@@ -108,6 +108,12 @@ public class TkTiktokOnePublishService {
 
     @Transactional(rollbackFor = Exception.class)
     public void saveInviteLink(Long id, String officialInviteLink, String campaignId, String partnerCampaignId) {
+        saveInviteLink(id, officialInviteLink, campaignId, partnerCampaignId, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void saveInviteLink(Long id, String officialInviteLink, String campaignId, String partnerCampaignId,
+                               String source) {
         TkUserScope scope = tenantScope();
         TenantUtils.execute(scope.getTenantId(), () -> {
             TkTiktokOnePublishDO task = mapper.selectOne(visible(scope).eq(TkTiktokOnePublishDO::getId, id)
@@ -123,10 +129,7 @@ public class TkTiktokOnePublishService {
             } catch (IllegalArgumentException ex) {
                 throw invalidParamException(ex.getMessage());
             }
-            task.setInviteLinkSource(StrUtil.blankToDefault(task.getInviteLinkSource(), "MANUAL"));
-            if (!"TCM_CAMPAIGN".equals(task.getInviteLinkSource())) {
-                task.setInviteLinkSource("MANUAL");
-            }
+            task.setInviteLinkSource("TCM_CAMPAIGN".equals(source) ? "TCM_CAMPAIGN" : "MANUAL");
             mapper.updateById(task);
         });
     }

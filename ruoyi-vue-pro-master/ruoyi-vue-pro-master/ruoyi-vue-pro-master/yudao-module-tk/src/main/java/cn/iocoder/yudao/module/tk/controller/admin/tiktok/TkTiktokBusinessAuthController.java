@@ -44,7 +44,7 @@ public class TkTiktokBusinessAuthController {
         return success(authService.getUrlPropertyGuide());
     }
 
-    @GetMapping(value = "/callback", produces = MediaType.TEXT_HTML_VALUE)
+    @GetMapping(value = {"/callback", "/callback/"}, produces = MediaType.TEXT_HTML_VALUE)
     @Operation(summary = "TikTok 商务发布授权回调")
     @PermitAll
     @TenantIgnore

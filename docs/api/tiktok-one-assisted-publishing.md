@@ -42,3 +42,7 @@ these scripts were executed against a live database in the step 1–2 change set
 Ordinary TikTok Content Posting and Shop publishing stay untouched. This release
 does not call `/business/video/publish/` or support automatic publishing,
 automatic anchor verification, or attaching anchors to old posts.
+
+## 发布并挂载（本功能分支，不得直接上生产）
+
+工作台「发布并挂载」走独立的 Business Organic 路径：`/tto/creator/campaign/join/` 之后 `POST /business/video/publish/`，并轮询 `/business/publish/status/`。它与普通 Content Posting / inbox 发布分开。官方邀请链接应先通过 `GET /tk/tiktok-one/campaigns` 从 `/tto/tcm/campaign/` 拉取。在普通观众能点击 Watch Now 之前，这个按钮不得部署到生产。

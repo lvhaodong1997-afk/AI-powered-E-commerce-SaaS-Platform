@@ -4,11 +4,21 @@
       <h3 class="m-0 text-base font-semibold">TikTok One 合作发布</h3>
       <div class="flex flex-wrap gap-8px">
         <el-button @click="load"><Icon icon="ep:refresh" class="mr-4px" />刷新</el-button>
+        <el-button @click="openOfficialCampaigns()" v-hasPermi="['tk:video-publish-center:query']">
+          拉取官方活动
+        </el-button>
         <el-button type="primary" @click="showCreate = true" v-hasPermi="['tk:tiktok-publish:create']">
           <Icon icon="ep:plus" class="mr-4px" />新建合作任务
         </el-button>
       </div>
     </div>
+    <el-alert
+      class="mb-12px"
+      type="warning"
+      show-icon
+      :closable="false"
+      title="「发布并挂载」仅在本功能分支提供，走 Business Organic，不是普通发布或 inbox。在普通观众能点击 Watch Now 之前，不得部署到生产。"
+    />
     <el-table v-loading="loading" :data="rows" row-key="id" empty-text="暂无合作发布任务">
       <el-table-column label="项目" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">
@@ -18,7 +28,7 @@
       </el-table-column>
       <el-table-column label="官方邀请链接" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">
-          <el-link v-if="row.officialInviteLink" :href="row.officialInviteLink" target="_blank" rel="noopener noreferrer" type="primary">已保存</el-link>
+          <el-link v-if="row.officialInviteLink" :href="row.officialInviteLink" target="_blank" rel="noopener noreferrer" type="primary">{{ row.inviteLinkSource === 'TCM_CAMPAIGN' ? '官方已同步' : '已保存' }}</el-link>
           <span v-else>未保存</span>
         </template>
       </el-table-column>
@@ -40,10 +50,11 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="操作" min-width="225">
+      <el-table-column label="操作" min-width="300">
         <template #default="{ row }">
           <el-button link type="primary" @click="download(row.generationTaskId)"><Icon icon="ep:download" class="mr-4px" />成片</el-button>
           <el-button link type="primary" @click="openHandoff(row)">官方入口</el-button>
+          <el-button link type="warning" @click="openAttach(row)" v-hasPermi="['tk:tiktok-publish:create']">发布并挂载</el-button>
           <el-button link type="primary" @click="openResult(row)" v-hasPermi="['tk:tiktok-publish:create']">登记结果</el-button>
         </template>
       </el-table-column>
@@ -89,10 +100,11 @@
       <el-form-item label="partner campaign ID（可选）">
         <el-input v-model.trim="inviteForm.partnerCampaignId" maxlength="64" />
       </el-form-item>
-      <p class="hint">官方邀请链接应通过品牌侧 /tto/tcm/campaign/ 获取并保存。项目二维码短链不一定等于 tto_invite_link，可用下方工具比对。</p>
+      <p class="hint">优先点击「拉取官方活动」保存 /tto/tcm/campaign/ 返回的 invite_link。项目二维码短链不一定等于 tto_invite_link，可用比对工具核对。也可在此手工粘贴官方链接。</p>
       <el-link href="https://www.tiktok.com/tiktokone" target="_blank" rel="noopener noreferrer" type="primary">打开 TikTok One</el-link>
     </el-form>
     <template #footer>
+      <el-button @click="openOfficialCampaigns(selected)">拉取官方活动</el-button>
       <el-button @click="showCompare = true">比对官方邀请链接</el-button>
       <el-button @click="showHandoff = false">关闭</el-button>
       <el-button :disabled="!inviteForm.officialInviteLink" @click="openInvite">打开邀请链接</el-button>
@@ -106,17 +118,103 @@
         <el-input v-model.trim="compareForm.referenceLink" maxlength="2048" />
       </el-form-item>
       <el-form-item label="tto_tcm_account_id（可选）">
-        <el-input v-model.trim="compareForm.ttoTcmAccountId" maxlength="64" placeholder="留空则使用已配置的 TIKTOK_TTO_TCM 账户" />
+        <el-input v-model.trim="compareForm.ttoTcmAccountId" maxlength="64" placeholder="留空则使用已授权的品牌 TCM 账户" />
       </el-form-item>
       <el-form-item label="粘贴 /tto/tcm/campaign/ JSON 响应（可选）">
         <el-input v-model="compareForm.campaignResponseJson" type="textarea" :rows="6" maxlength="20000" />
       </el-form-item>
-      <el-checkbox v-model="compareForm.fetchLive">若已配置或将填写 TCM 凭证，尝试实时拉取（不会把本次填写的 token 写入配置）</el-checkbox>
+      <el-checkbox v-model="compareForm.fetchLive">尝试实时拉取官方活动（不会把一次性 token 写入配置）</el-checkbox>
       <pre v-if="compareResult" class="compare-result">{{ compareResult }}</pre>
     </el-form>
     <template #footer>
       <el-button @click="showCompare = false">关闭</el-button>
       <el-button type="primary" :loading="comparing" @click="runCompare">开始比对</el-button>
+    </template>
+  </Dialog>
+
+  <Dialog v-model="showOfficial" title="官方 TikTok One 活动" width="min(760px, 94vw)">
+    <p class="hint">数据来自 GET /tto/tcm/campaign/。不要把项目二维码短链直接当作 tto_invite_link，除非比对命中。</p>
+    <el-table v-loading="officialLoading" :data="officialCampaigns" empty-text="暂无官方活动，请先完成品牌 TCM 授权">
+      <el-table-column label="活动" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">
+          <div>{{ row.campaignName || row.campaignId }}</div>
+          <div class="text-secondary">{{ row.campaignType }} · {{ row.brandName }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="官方邀请链接" min-width="200" show-overflow-tooltip>
+        <template #default="{ row }">
+          <el-link v-if="row.inviteLink" :href="row.inviteLink" target="_blank" rel="noopener noreferrer" type="primary">{{ row.inviteLink }}</el-link>
+          <span v-else>无 invite_link</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="120">
+        <template #default="{ row }">
+          <el-button link type="primary" :disabled="!selected || !row.inviteLink" @click="applyOfficial(row)">保存到任务</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+    <template #footer>
+      <el-button @click="showOfficial = false">关闭</el-button>
+      <el-button type="primary" :loading="officialLoading" @click="loadOfficialCampaigns">重新拉取</el-button>
+    </template>
+  </Dialog>
+
+  <Dialog v-model="showAttach" title="发布并挂载（Business Organic）" width="min(640px, 94vw)">
+    <el-alert class="mb-12px" type="warning" show-icon :closable="false" :title="attachResult?.productionNote || '此路径不是普通 Content Posting / inbox 发布。应用仍在审核中时不要对真实账号做 Watch Now 验证。成功标准是普通观众能点击 Watch Now。'" />
+    <el-form label-position="top">
+      <el-form-item label="商务发布账号" required>
+        <el-select v-model="attachForm.businessAccountId" filterable class="w-full" placeholder="选择已完成商务发布授权的达人账号">
+          <el-option v-for="account in businessAccounts" :key="account.id" :value="account.id" :label="account.displayName || account.username || account.openId" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="官方邀请链接" required>
+        <el-input v-model.trim="attachForm.officialInviteLink" maxlength="2048" />
+      </el-form-item>
+      <el-form-item label="已验证域名上的 video_url">
+        <el-input v-model.trim="attachForm.videoUrl" maxlength="2048" placeholder="默认尝试使用成片在 https://tkpublish.fnn.net.cn 的地址" />
+      </el-form-item>
+      <el-form-item label="标题/说明（可选）">
+        <el-input v-model.trim="attachForm.caption" maxlength="4000" />
+      </el-form-item>
+    </el-form>
+    <pre v-if="attachResult" class="compare-result">状态：{{ attachResult.attachStatus }}
+加入：{{ attachResult.joinStatus || '-' }}
+发布：{{ attachResult.publishStatus || '-' }}
+share_id：{{ attachResult.shareId || '-' }}
+post_ids：{{ attachResult.postIds || '-' }}
+失败原因：{{ attachResult.failReason || '-' }}
+Watch Now 已验证：否（本轮不进行真实验证）</pre>
+    <template #footer>
+      <el-button @click="showPosthoc = true">事后挂载（备选，非默认）</el-button>
+      <el-button @click="showAttach = false">关闭</el-button>
+      <el-button v-if="attachResult?.id" @click="pollAttach">刷新状态</el-button>
+      <el-button type="warning" :disabled="!attachForm.businessAccountId || !attachForm.officialInviteLink || !selected" :loading="attaching" @click="submitAttach">发布并挂载</el-button>
+    </template>
+  </Dialog>
+
+  <Dialog v-model="showPosthoc" title="事后挂载（备选路径）" width="min(620px, 94vw)">
+    <p class="hint">默认请使用「发布并挂载」。此备选路径用于成片已经发布后再关联项目，不会自动执行。</p>
+    <el-form label-position="top">
+      <el-form-item label="video_id">
+        <el-input v-model.trim="posthoc.videoId" maxlength="64" />
+      </el-form-item>
+      <el-form-item label="campaign ID">
+        <el-input v-model.trim="posthoc.campaignId" maxlength="64" />
+      </el-form-item>
+      <el-form-item label="官方邀请链接">
+        <el-input v-model.trim="posthoc.officialInviteLink" maxlength="2048" />
+      </el-form-item>
+      <el-form-item label="商务发布账号">
+        <el-select v-model="posthoc.businessAccountId" filterable class="w-full" clearable>
+          <el-option v-for="account in businessAccounts" :key="account.id" :value="account.id" :label="account.displayName || account.username || account.openId" />
+        </el-select>
+      </el-form-item>
+    </el-form>
+    <pre v-if="posthocResult" class="compare-result">{{ posthocResult }}</pre>
+    <template #footer>
+      <el-button @click="showPosthoc = false">关闭</el-button>
+      <el-button :disabled="!posthoc.videoId || !posthoc.campaignId" :loading="posthocLoading" @click="runBrandLink">品牌发起关联</el-button>
+      <el-button :disabled="!posthoc.videoId || !posthoc.officialInviteLink || !posthoc.businessAccountId" :loading="posthocLoading" @click="runCreatorLink">达人主动关联</el-button>
     </template>
   </Dialog>
 
@@ -140,6 +238,13 @@
 <script setup lang="ts">
 import request from '@/config/axios'
 import { TkGenerationApi, type TkGenerationTaskVO } from '@/api/tk/generation'
+import {
+  TkTiktokBusinessAccountApi,
+  type TkTiktokBusinessAccountVO,
+  TkTiktokOneAttachApi,
+  type TkTiktokOneAttachPublishVO,
+  type TkTiktokOneOfficialCampaignVO
+} from '@/api/tk/videoPublishCenter'
 
 interface PublishRecord {
   id: number
@@ -168,8 +273,18 @@ const showCreate = ref(false)
 const showResult = ref(false)
 const showHandoff = ref(false)
 const showCompare = ref(false)
+const showOfficial = ref(false)
+const showAttach = ref(false)
+const showPosthoc = ref(false)
 const comparing = ref(false)
+const officialLoading = ref(false)
+const attaching = ref(false)
+const posthocLoading = ref(false)
 const compareResult = ref('')
+const officialCampaigns = ref<TkTiktokOneOfficialCampaignVO[]>([])
+const businessAccounts = ref<TkTiktokBusinessAccountVO[]>([])
+const attachResult = ref<TkTiktokOneAttachPublishVO>()
+const posthocResult = ref('')
 const selected = ref<PublishRecord>()
 const emptyInvite = () => ({ officialInviteLink: '', campaignId: '', partnerCampaignId: '' })
 const inviteForm = reactive(emptyInvite())
@@ -178,6 +293,19 @@ const compareForm = reactive({
   ttoTcmAccountId: '',
   campaignResponseJson: '',
   fetchLive: false
+})
+const attachForm = reactive({
+  businessAccountId: undefined as number | undefined,
+  officialInviteLink: '',
+  campaignId: '',
+  videoUrl: '',
+  caption: ''
+})
+const posthoc = reactive({
+  videoId: '',
+  campaignId: '',
+  officialInviteLink: '',
+  businessAccountId: undefined as number | undefined
 })
 const emptyForm = () => ({ generationTaskId: undefined as number | undefined, tiktokUsername: '', projectName: '',
   anchorRequired: false, anchorName: '', anchorApproved: false })
@@ -196,6 +324,11 @@ const load = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const loadBusinessAccounts = async () => {
+  const data = await TkTiktokBusinessAccountApi.getPage({ pageNo: 1, pageSize: 100 })
+  businessAccounts.value = (data.list || []).filter((item: TkTiktokBusinessAccountVO) => item.authStatus === 'AUTHORIZED')
 }
 
 const create = async () => {
@@ -245,6 +378,44 @@ const saveInvite = async () => {
     if (refreshed) selected.value = refreshed
   } finally {
     saving.value = false
+  }
+}
+
+const openOfficialCampaigns = async (row?: PublishRecord) => {
+  if (row) selected.value = row
+  showOfficial.value = true
+  await loadOfficialCampaigns()
+}
+
+const loadOfficialCampaigns = async () => {
+  officialLoading.value = true
+  try {
+    const data = await TkTiktokOneAttachApi.listOfficialCampaigns({ page: 1, pageSize: 5 })
+    officialCampaigns.value = data.campaigns || []
+    if (data.note) {
+      message.success(data.note)
+    }
+  } catch (error: any) {
+    officialCampaigns.value = []
+    message.warning(error?.message || '无法拉取官方活动，请先完成品牌 TCM 授权，或改用手工粘贴 / 比对')
+  } finally {
+    officialLoading.value = false
+  }
+}
+
+const applyOfficial = async (campaign: TkTiktokOneOfficialCampaignVO) => {
+  if (!selected.value || !campaign.inviteLink) return
+  await TkTiktokOneAttachApi.applyOfficialInviteLink(selected.value.id, campaign)
+  message.success('已将官方邀请链接保存到任务')
+  await load()
+  const refreshed = rows.value.find(row => row.id === selected.value?.id)
+  if (refreshed) {
+    selected.value = refreshed
+    Object.assign(inviteForm, {
+      officialInviteLink: refreshed.officialInviteLink || campaign.inviteLink,
+      campaignId: refreshed.campaignId || campaign.campaignId || '',
+      partnerCampaignId: refreshed.partnerCampaignId || ''
+    })
   }
 }
 
@@ -299,6 +470,74 @@ const download = async (id: number) => {
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   link.click()
+}
+
+const openAttach = async (row: PublishRecord) => {
+  selected.value = row
+  const source = props.videos.find(video => video.id === row.generationTaskId)
+  Object.assign(attachForm, {
+    businessAccountId: attachForm.businessAccountId,
+    officialInviteLink: row.officialInviteLink || '',
+    campaignId: row.campaignId || '',
+    videoUrl: source?.outputUrl || '',
+    caption: ''
+  })
+  attachResult.value = undefined
+  await loadBusinessAccounts()
+  showAttach.value = true
+}
+
+const submitAttach = async () => {
+  if (!selected.value || !attachForm.businessAccountId || attaching.value) return
+  attaching.value = true
+  try {
+    attachResult.value = await TkTiktokOneAttachApi.publishAndAttach({
+      onePublishId: selected.value.id,
+      businessAccountId: attachForm.businessAccountId,
+      officialInviteLink: attachForm.officialInviteLink,
+      campaignId: attachForm.campaignId || undefined,
+      videoUrl: attachForm.videoUrl || undefined,
+      caption: attachForm.caption || undefined
+    })
+    message.success('已提交发布并挂载。这不是普通发布；Watch Now 仍需以后用真实观众验证。')
+  } finally {
+    attaching.value = false
+  }
+}
+
+const pollAttach = async () => {
+  if (!attachResult.value?.id) return
+  attachResult.value = await TkTiktokOneAttachApi.getAttach(attachResult.value.id)
+}
+
+const runBrandLink = async () => {
+  posthocLoading.value = true
+  try {
+    const data = await TkTiktokOneAttachApi.brandLink({
+      campaignId: posthoc.campaignId,
+      videoId: posthoc.videoId,
+      action: 'LINK'
+    })
+    posthocResult.value = JSON.stringify(data, null, 2)
+    message.success('已按备选路径发起品牌关联请求')
+  } finally {
+    posthocLoading.value = false
+  }
+}
+
+const runCreatorLink = async () => {
+  posthocLoading.value = true
+  try {
+    const data = await TkTiktokOneAttachApi.creatorLink({
+      businessAccountId: posthoc.businessAccountId,
+      officialInviteLink: posthoc.officialInviteLink || attachForm.officialInviteLink,
+      videoId: posthoc.videoId
+    })
+    posthocResult.value = JSON.stringify(data, null, 2)
+    message.success('已按备选路径发起达人关联请求')
+  } finally {
+    posthocLoading.value = false
+  }
 }
 
 const openResult = (row: PublishRecord) => {

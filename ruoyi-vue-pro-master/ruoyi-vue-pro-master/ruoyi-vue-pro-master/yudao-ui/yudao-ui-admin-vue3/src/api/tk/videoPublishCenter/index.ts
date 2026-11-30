@@ -350,6 +350,102 @@ export const TkTiktokBusinessAccountApi = {
   }
 }
 
+
+export interface TkTiktokTtoTcmAccountVO {
+  id: number
+  ttoTcmAccountId?: string
+  ttoTcmAccountIds?: string
+  advertiserIds?: string
+  displayName?: string
+  scopes?: string
+  tokenStatus?: string
+  authStatus?: string
+  lastAuthTime?: string
+  failReason?: string
+}
+
+export const TkTiktokTtoTcmAccountApi = {
+  getPage: async (params: any) => {
+    return await request.get({ url: '/tk/tiktok-tto-tcm-account/page', params })
+  },
+  authorizeByRedirect: async (data: any = {}) => {
+    return await request.post({ url: '/tk/tiktok-tto-tcm-auth/redirect-url', data })
+  },
+  unbind: async (id: number) => {
+    return await request.delete({ url: '/tk/tiktok-tto-tcm-account/unbind', params: { id } })
+  }
+}
+
+export interface TkTiktokOneOfficialCampaignVO {
+  campaignId?: string
+  campaignName?: string
+  campaignType?: string
+  brandName?: string
+  inviteLink?: string
+  createTime?: string
+  handleNames?: string
+}
+
+export interface TkTiktokOneAttachPublishVO {
+  id: number
+  onePublishId?: number
+  businessAccountId?: number
+  officialInviteLink?: string
+  campaignId?: string
+  videoUrl?: string
+  shareId?: string
+  postIds?: string
+  attachStatus?: string
+  joinStatus?: string
+  publishStatus?: string
+  failReason?: string
+  productionNote?: string
+  watchNowVerified?: boolean
+  lastPollTime?: string
+  publishedTime?: string
+}
+
+export const TkTiktokOneAttachApi = {
+  listOfficialCampaigns: async (params: any = {}) => {
+    return await request.get({ url: '/tk/tiktok-one/campaigns', params })
+  },
+  applyOfficialInviteLink: async (onePublishId: number, data: TkTiktokOneOfficialCampaignVO) => {
+    return await request.post({ url: `/tk/tiktok-one/campaigns/${onePublishId}/apply-invite-link`, data })
+  },
+  publishAndAttach: async (data: {
+    onePublishId?: number
+    businessAccountId: number
+    officialInviteLink?: string
+    campaignId?: string
+    videoUrl?: string
+    caption?: string
+    privacyLevel?: string
+  }) => {
+    return await request.post<TkTiktokOneAttachPublishVO>({ url: '/tk/tiktok-one/attach/publish', data })
+  },
+  getAttach: async (id: number) => {
+    return await request.get<TkTiktokOneAttachPublishVO>({ url: `/tk/tiktok-one/attach/${id}` })
+  },
+  pageAttach: async (params: any) => {
+    return await request.get({ url: '/tk/tiktok-one/attach/page', params })
+  },
+  brandLink: async (data: any) => {
+    return await request.post({ url: '/tk/tiktok-one/attach/link/brand', data })
+  },
+  brandLinkStatus: async (params: any) => {
+    return await request.get({ url: '/tk/tiktok-one/attach/link/brand/status', params })
+  },
+  creatorLink: async (data: any) => {
+    return await request.post({ url: '/tk/tiktok-one/attach/link/creator', data })
+  },
+  creatorLinkRequests: async (params: any) => {
+    return await request.get({ url: '/tk/tiktok-one/attach/link/creator/requests', params })
+  },
+  creatorConfirm: async (data: any) => {
+    return await request.post({ url: '/tk/tiktok-one/attach/link/creator/confirm', data })
+  }
+}
+
 export const TkTiktokAccountGroupApi = {
   getPage: async (params: any) => {
     return await request.get({ url: '/tk/tiktok-account-group/page', params })

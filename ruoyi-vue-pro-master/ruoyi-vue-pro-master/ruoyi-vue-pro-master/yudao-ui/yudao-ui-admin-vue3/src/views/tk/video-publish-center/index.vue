@@ -99,6 +99,9 @@
           <el-button type="warning" plain @click="startBusinessAuth" v-hasPermi="['tk:tiktok-account:authorize']">
             <Icon icon="ep:briefcase" class="mr-5px" /> 商务发布授权
           </el-button>
+          <el-button type="warning" plain @click="startTcmAuth" v-hasPermi="['tk:tiktok-account:authorize']">
+            <Icon icon="ep:office-building" class="mr-5px" /> 品牌 TCM 授权
+          </el-button>
           <el-button type="primary" @click="openUploadPublishDrawer" v-hasPermi="['tk:tiktok-publish:create']">
             <Icon icon="ep:upload" class="mr-5px" /> 上传素材发布
           </el-button>
@@ -299,6 +302,43 @@
         </el-table-column>
       </el-table>
       <Pagination :total="businessAccountTotal" v-model:page="businessAccountQuery.pageNo" v-model:limit="businessAccountQuery.pageSize" @pagination="getBusinessAccountList" />
+
+      <el-divider />
+      <div class="section-head">
+        <h3>品牌 TCM 授权账号</h3>
+        <span class="sub-text">TikTok One Creator Marketplace 品牌授权，用于拉取官方邀请链接。与商务发布授权、普通发布授权分开存储</span>
+      </div>
+      <el-table v-loading="tcmAccountLoading" :data="tcmAccountList" stripe empty-text="暂无品牌 TCM 授权账号">
+        <el-table-column label="TCM 账户" min-width="220">
+          <template #default="scope">
+            <div class="main-title">{{ scope.row.displayName || scope.row.ttoTcmAccountId }}</div>
+            <div class="sub-text">{{ scope.row.ttoTcmAccountId }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="授权" width="110">
+          <template #default="scope">
+            <el-tag :type="scope.row.authStatus === 'AUTHORIZED' ? 'success' : 'info'">{{ authStatusLabel(scope.row.authStatus) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="权限范围" min-width="180" show-overflow-tooltip>
+          <template #default="scope">{{ scope.row.scopes || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="失败原因" min-width="180" show-overflow-tooltip>
+          <template #default="scope">{{ scope.row.failReason || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="scope">
+            <el-button
+              v-if="scope.row.authStatus === 'AUTHORIZED' || scope.row.tokenStatus === 'VALID'"
+              link
+              type="danger"
+              @click="unbindTcmAccount(scope.row)"
+              v-hasPermi="['tk:tiktok-account:update']"
+            >解绑</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <Pagination :total="tcmAccountTotal" v-model:page="tcmAccountQuery.pageNo" v-model:limit="tcmAccountQuery.pageSize" @pagination="getTcmAccountList" />
 
       <el-divider />
       <div class="section-head">
@@ -810,6 +850,8 @@ import {
   TkTiktokAccountApi,
   TkTiktokBusinessAccountApi,
   type TkTiktokBusinessAccountVO,
+  TkTiktokTtoTcmAccountApi,
+  type TkTiktokTtoTcmAccountVO,
   TkTiktokAccountGroupApi,
   TkTiktokPublishApi,
   TkVideoPublishCenterApi
@@ -927,6 +969,11 @@ const businessAccountList = ref<TkTiktokBusinessAccountVO[]>([])
 const businessAccountTotal = ref(0)
 const businessAccountQuery = reactive({ pageNo: 1, pageSize: 10 })
 const businessAuthWindow = ref<Window | null>(null)
+const tcmAccountLoading = ref(false)
+const tcmAccountList = ref<TkTiktokTtoTcmAccountVO[]>([])
+const tcmAccountTotal = ref(0)
+const tcmAccountQuery = reactive({ pageNo: 1, pageSize: 10 })
+const tcmAuthWindow = ref<Window | null>(null)
 
 const groupLoading = ref(false)
 const groupList = ref<TkTiktokAccountGroupVO[]>([])
@@ -1178,6 +1225,18 @@ const getAccountList = async () => {
   }
 }
 
+
+const getTcmAccountList = async () => {
+  tcmAccountLoading.value = true
+  try {
+    const data = await TkTiktokTtoTcmAccountApi.getPage(tcmAccountQuery)
+    tcmAccountList.value = data.list
+    tcmAccountTotal.value = data.total
+  } finally {
+    tcmAccountLoading.value = false
+  }
+}
+
 const getBusinessAccountList = async () => {
   businessAccountLoading.value = true
   try {
@@ -1250,6 +1309,7 @@ const handleTabChange = () => {
   if (activeTab.value === 'accounts') {
     getAccountList()
     getBusinessAccountList()
+    getTcmAccountList()
     getGroupList()
   }
   if (activeTab.value === 'tasks') getTaskList()
@@ -1263,6 +1323,18 @@ const refreshAll = async () => {
 
 const handleRedirectAuthResult = async (event: MessageEvent) => {
   const data = event.data as TkTiktokAuthMessage
+  if (tcmAuthWindow.value && event.source === tcmAuthWindow.value
+      && data?.source === 'tk-tiktok-tto-tcm-auth' && data.type === 'TK_TIKTOK_TTO_TCM_AUTH_RESULT') {
+    tcmAuthWindow.value = null
+    if (data.success) {
+      activeTab.value = 'accounts'
+      message.success(data.message || '品牌 TCM 授权完成')
+      await getTcmAccountList()
+      return
+    }
+    message.warning(data.message || '品牌 TCM 授权失败，请重新发起授权')
+    return
+  }
   if (businessAuthWindow.value && event.source === businessAuthWindow.value
       && data?.source === 'tk-tiktok-business-auth' && data.type === TIKTOK_BUSINESS_AUTH_MESSAGE_TYPE) {
     businessAuthWindow.value = null
@@ -1595,6 +1667,31 @@ const startBusinessAuth = async () => {
   } else {
     message.warning(data.failReason || '商务发布授权配置不完整，请先填写 TIKTOK_BUSINESS 凭证和官方授权 URL')
   }
+}
+
+const startTcmAuth = async () => {
+  const data = await TkTiktokTtoTcmAccountApi.authorizeByRedirect({})
+  if (data.authorizeUrl) {
+    const authWindow = window.open(data.authorizeUrl, '_blank')
+    if (authWindow) {
+      tcmAuthWindow.value = authWindow
+      message.success('已打开品牌 TCM 授权页')
+    } else {
+      message.warning('浏览器拦截了弹窗，请允许弹窗后重试')
+    }
+  } else {
+    message.warning(data.failReason || '品牌 TCM 授权配置不完整，请先填写 TIKTOK_TTO_TCM 凭证和官方 Advertiser authorization URL')
+  }
+}
+
+const unbindTcmAccount = async (row: TkTiktokTtoTcmAccountVO) => {
+  await message.confirm(
+    `确认解绑品牌 TCM 账号「${row.displayName || row.ttoTcmAccountId}」？这只清除 TCM Token，不影响商务发布授权和普通发布授权。`,
+    '解绑确认'
+  )
+  await TkTiktokTtoTcmAccountApi.unbind(row.id)
+  message.success('品牌 TCM 账号已解绑')
+  await getTcmAccountList()
 }
 
 const unbindBusinessAccount = async (row: TkTiktokBusinessAccountVO) => {
@@ -1932,7 +2029,7 @@ onMounted(async () => {
     }
     activeTab.value = 'shop'
   } else {
-    await Promise.all([getOverview(), loadQueue(), getVideoList(), getAccountList(), getBusinessAccountList(), getGroupList()])
+    await Promise.all([getOverview(), loadQueue(), getVideoList(), getAccountList(), getBusinessAccountList(), getTcmAccountList(), getGroupList()])
     startPublishStatusPolling()
     await loadRouteGeneration()
   }

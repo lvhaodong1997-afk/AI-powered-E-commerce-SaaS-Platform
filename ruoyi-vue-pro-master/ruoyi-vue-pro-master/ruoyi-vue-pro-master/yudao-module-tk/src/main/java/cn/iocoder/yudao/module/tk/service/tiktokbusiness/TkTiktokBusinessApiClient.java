@@ -24,10 +24,9 @@ import java.util.Map;
  * TikTok API for Business (Organic) client. Host business-api.tiktok.com.
  * Do not reuse {@code TkTiktokApiClient.TOKEN_URL} or Content Posting form-urlencoded OAuth.
  *
- * Step 3+ (not implemented here): POST /open_api/v1.3/business/video/publish/
- * with Access-Token, business_id=open_id, verified video_url,
- * post_info.is_branded_content=true, post_info.tto_invite_link.
- * upload_to_draft=true ignores other post_info, so drafts cannot attach.
+ * Attach-at-publish is implemented in TkTiktokOneAttachService via
+ * POST /open_api/v1.3/business/video/publish/. Never set upload_to_draft=true.
+ * This path must not go to production until a normal viewer can tap Watch Now.
  */
 @Component
 @Slf4j
@@ -43,6 +42,8 @@ public class TkTiktokBusinessApiClient {
     static final String REVOKE_URL = "https://business-api.tiktok.com/open_api/v1.3/tt_user/oauth2/revoke/";
     static final String BUSINESS_GET_URL = "https://business-api.tiktok.com/open_api/v1.3/business/get/";
     static final String TCM_CAMPAIGN_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/tcm/campaign/";
+
+    // additional Business / TCM endpoints are declared with the new methods below.
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final int TIMEOUT_MS = 20_000;
@@ -153,12 +154,158 @@ public class TkTiktokBusinessApiClient {
     }
 
     public JsonNode listTcmCampaigns(String accessToken, String ttoTcmAccountId) {
+        return listTcmCampaigns(accessToken, ttoTcmAccountId, null, null, 1, 5);
+    }
+
+    public static final String TCM_ACCESS_TOKEN_URL = "https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/";
+    public static final String TCM_REVOKE_TOKEN_URL = "https://business-api.tiktok.com/open_api/v1.3/oauth2/revoke_token/";
+    public static final String TCM_OAUTH_TCM_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/oauth2/tcm/";
+    static final String TOKEN_INFO_URL = "https://business-api.tiktok.com/open_api/v1.3/tt_user/token_info/get/";
+    static final String CREATOR_JOIN_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/creator/campaign/join/";
+    static final String VIDEO_PUBLISH_URL = "https://business-api.tiktok.com/open_api/v1.3/business/video/publish/";
+    static final String PUBLISH_STATUS_URL = "https://business-api.tiktok.com/open_api/v1.3/business/publish/status/";
+    static final String TCM_CAMPAIGN_LINK_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/tcm/campaign/link/";
+    static final String TCM_CAMPAIGN_LINK_STATUS_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/tcm/campaign/link/status/";
+    static final String CREATOR_VIDEO_LINK_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/creator/campaign/video/link/";
+    static final String CREATOR_LINK_REQUEST_GET_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/creator/link/request/get/";
+    static final String CREATOR_LINK_REQUEST_CONFIRM_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/creator/link/request/confirm/";
+    public static final String REGISTERED_BUSINESS_CALLBACK = "https://clipforgestudio.fnn.net.cn/admin-api/tk/tiktok-business-auth/callback/";
+    public static final String REGISTERED_TCM_CALLBACK = "https://clipforgestudio.fnn.net.cn/admin-api/tk/tiktok-tto-tcm-auth/callback";
+
+    public boolean isTcmAuthConfigured() {
+        return StrUtil.isAllNotBlank(getTcmAppId(), getTcmSecret(), getTcmRedirectUri(), getTcmAuthorizeUrl());
+    }
+
+    public String getTcmAppId() {
+        return configService.getValue(TCM_PROVIDER, "app-id");
+    }
+
+    public String getTcmSecret() {
+        return configService.getValue(TCM_PROVIDER, "secret");
+    }
+
+    public String getTcmRedirectUri() {
+        String value = configService.getValue(TCM_PROVIDER, "redirect-uri");
+        return StrUtil.blankToDefault(value, REGISTERED_TCM_CALLBACK);
+    }
+
+    public String getTcmAuthorizeUrl() {
+        return configService.getValue(TCM_PROVIDER, "authorize-url");
+    }
+
+    public String missingTcmConfigReason() {
+        if (StrUtil.isBlank(getTcmAppId()) || StrUtil.isBlank(getTcmSecret())) {
+            return "请先配置 TIKTOK_TTO_TCM/app-id、secret（品牌 TCM 授权用的开发者应用凭证，勿填写 Content Posting 或直接复用未确认的 Business Organic 密钥）";
+        }
+        if (StrUtil.isBlank(configService.getValue(TCM_PROVIDER, "redirect-uri"))) {
+            return "请将 TIKTOK_TTO_TCM/redirect-uri 配成已登记地址 " + REGISTERED_TCM_CALLBACK + "（无末尾斜杠）";
+        }
+        if (StrUtil.isBlank(getTcmAuthorizeUrl())) {
+            return "请从商务开发者后台复制官方 Advertiser authorization URL 到 TIKTOK_TTO_TCM/authorize-url，不要使用 Symphony v2.0 或 www.tiktok.com/v2/auth/authorize/";
+        }
+        return "请先完成 TIKTOK_TTO_TCM 品牌 TCM 授权配置";
+    }
+
+    public JsonNode exchangeTcmAuthCode(String authCode) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("app_id", getTcmAppId());
+        body.put("secret", getTcmSecret());
+        body.put("auth_code", authCode);
+        log.info("[exchangeTcmAuthCode][redirectUri({}) authCodeLength({})]", getTcmRedirectUri(), StrUtil.length(authCode));
+        return postJson(TCM_ACCESS_TOKEN_URL, null, body);
+    }
+
+    public JsonNode listAuthorizedTcmAccounts(String accessToken) {
+        String url = TCM_OAUTH_TCM_URL + "?app_id=" + encode(getTcmAppId()) + "&secret=" + encode(getTcmSecret());
+        return getJson(url, accessToken);
+    }
+
+    public void revokeTcmAccessToken(String accessToken) {
+        if (StrUtil.isBlank(accessToken)) {
+            return;
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("app_id", getTcmAppId());
+        body.put("secret", getTcmSecret());
+        body.put("access_token", accessToken);
+        postJson(TCM_REVOKE_TOKEN_URL, null, body);
+    }
+
+    public JsonNode listTcmCampaigns(String accessToken, String ttoTcmAccountId, java.util.Collection<String> campaignIds,
+                                     String campaignType, Integer page, Integer pageSize) {
         if (StrUtil.hasBlank(accessToken, ttoTcmAccountId)) {
             throw new IllegalStateException("缺少 TTO TCM Access-Token 或 tto_tcm_account_id，无法调用 /tto/tcm/campaign/");
         }
-        String url = TCM_CAMPAIGN_URL + "?tto_tcm_account_id=" + encode(ttoTcmAccountId);
+        int safePage = page == null || page < 1 ? 1 : page;
+        int safeSize = pageSize == null ? 5 : Math.min(5, Math.max(1, pageSize));
+        StringBuilder url = new StringBuilder(TCM_CAMPAIGN_URL)
+                .append("?tto_tcm_account_id=").append(encode(ttoTcmAccountId))
+                .append("&page=").append(safePage)
+                .append("&page_size=").append(safeSize);
+        if (StrUtil.isNotBlank(campaignType)) {
+            url.append("&campaign_type=").append(encode(campaignType));
+        }
+        if (campaignIds != null && !campaignIds.isEmpty()) {
+            url.append("&campaign_ids=").append(encode(JsonUtils.toJsonString(campaignIds)));
+        }
+        return getJson(url.toString(), accessToken);
+    }
+
+    public JsonNode getTokenInfo(String accessToken) {
+        return getJson(TOKEN_INFO_URL, accessToken);
+    }
+
+    public JsonNode joinCreatorCampaign(String accessToken, Map<String, Object> body) {
+        return postJson(CREATOR_JOIN_URL, accessToken, body);
+    }
+
+    public JsonNode publishBrandedVideo(String accessToken, Map<String, Object> body) {
+        cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules.assertNoDraftFlag(body);
+        if (body.containsKey("upload_to_draft") || (body.get("post_info") instanceof Map
+                && ((Map<?, ?>) body.get("post_info")).containsKey("upload_to_draft"))) {
+            throw new IllegalStateException("发布并挂载不得包含 upload_to_draft");
+        }
+        return postJson(VIDEO_PUBLISH_URL, accessToken, body);
+    }
+
+    public JsonNode getPublishStatus(String accessToken, String openId, String shareId) {
+        String url = PUBLISH_STATUS_URL + "?business_id=" + encode(openId) + "&publish_id=" + encode(shareId);
         return getJson(url, accessToken);
     }
+
+    public JsonNode brandLinkVideo(String accessToken, Map<String, Object> body) {
+        return postJson(TCM_CAMPAIGN_LINK_URL, accessToken, body);
+    }
+
+    public JsonNode brandLinkStatus(String accessToken, String ttoTcmAccountId, String campaignId,
+                                    String handleName, Integer page, Integer pageSize) {
+        StringBuilder url = new StringBuilder(TCM_CAMPAIGN_LINK_STATUS_URL)
+                .append("?tto_tcm_account_id=").append(encode(ttoTcmAccountId));
+        if (StrUtil.isNotBlank(campaignId)) {
+            url.append("&campaign_ids=").append(encode("[\"" + campaignId + "\"]"));
+        }
+        if (StrUtil.isNotBlank(handleName)) {
+            url.append("&handle_names=").append(encode("[\"" + handleName + "\"]"));
+        }
+        url.append("&page=").append(page == null || page < 1 ? 1 : page);
+        url.append("&page_size=").append(pageSize == null ? 10 : Math.min(50, Math.max(1, pageSize)));
+        return getJson(url.toString(), accessToken);
+    }
+
+    public JsonNode creatorLinkVideo(String accessToken, Map<String, Object> body) {
+        return postJson(CREATOR_VIDEO_LINK_URL, accessToken, body);
+    }
+
+    public JsonNode creatorLinkRequests(String accessToken, String openId, String inviteLink) {
+        String url = CREATOR_LINK_REQUEST_GET_URL + "?creator_id=" + encode(openId)
+                + "&tto_invite_link=" + encode(inviteLink);
+        return getJson(url, accessToken);
+    }
+
+    public JsonNode creatorConfirmLink(String accessToken, Map<String, Object> body) {
+        return postJson(CREATOR_LINK_REQUEST_CONFIRM_URL, accessToken, body);
+    }
+
 
     static TokenRefreshResult parseTokenRefresh(JsonNode root) {
         if (isBusinessError(root)) {
@@ -189,7 +336,7 @@ public class TkTiktokBusinessApiClient {
                 firstText(data, "profile_image", "profileImage", "avatar_url", "avatarUrl"));
     }
 
-    static boolean isBusinessError(JsonNode root) {
+    public static boolean isBusinessError(JsonNode root) {
         if (root == null || root.isMissingNode()) {
             return true;
         }
@@ -200,7 +347,7 @@ public class TkTiktokBusinessApiClient {
         return code.isNumber() && code.asInt() != 0;
     }
 
-    static String firstText(JsonNode node, String... fieldNames) {
+    public static String firstText(JsonNode node, String... fieldNames) {
         for (String fieldName : fieldNames) {
             String value = node.path(fieldName).asText(null);
             if (StrUtil.isNotBlank(value)) {
