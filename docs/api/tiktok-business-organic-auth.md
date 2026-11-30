@@ -100,7 +100,7 @@ Poll with `GET /open_api/v1.3/business/publish/status/?business_id=&publish_id=`
 
 Admin APIs: `POST /tk/tiktok-one/attach/publish`, `GET /tk/tiktok-one/attach/{id}`, `GET /tk/tiktok-one/attach/page`.
 
-Success for production is still a **normal viewer tapping Watch Now**. This round does not and must not call live TikTok or claim Watch Now works. The 「发布并挂载」 button is wired on this feature branch only and must not go to production until that criterion is met.
+Success for production is still a **normal viewer tapping Watch Now**. This round does not and must not call live TikTok or claim Watch Now works. The workbench 「发布并挂载」 button is included in this release. The Business app may still be pending review and credentials may be unfilled, so clicks can fail. Watch Now remains the success criterion; this deploy does not call live TikTok or claim Watch Now works.
 
 ## 5. Fallback post-hoc link (implemented, not the default path)
 

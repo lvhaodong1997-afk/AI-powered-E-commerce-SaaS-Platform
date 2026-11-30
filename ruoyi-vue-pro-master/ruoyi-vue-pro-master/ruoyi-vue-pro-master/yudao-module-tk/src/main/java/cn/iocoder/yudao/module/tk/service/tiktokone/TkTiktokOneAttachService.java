@@ -49,7 +49,7 @@ import static cn.iocoder.yudao.module.tk.enums.ErrorCodeConstants.TK_USER_SCOPE_
 @RequiredArgsConstructor
 public class TkTiktokOneAttachService {
 
-    public static final String PRODUCTION_NOTE = "「发布并挂载」仅在本功能分支提供，在普通观众能点击 Watch Now 之前，不得部署到生产。API “already associated” 不足以为成功标准。";
+    public static final String PRODUCTION_NOTE = "「发布并挂载」走 Business Organic，不是普通 Content Posting 或 inbox 发布。商务应用仍在审核中，凭证尚未填写时点击可能失败。成功标准是普通观众能点击 Watch Now；API “already associated” 不足以为成功。";
 
     private final TkTiktokOneAttachPublishMapper attachMapper;
     private final TkTiktokOneCampaignJoinMapper joinMapper;

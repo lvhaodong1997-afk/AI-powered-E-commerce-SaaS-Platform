@@ -133,7 +133,7 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
         respVO.setNote("请在 TikTok API for Business 应用中完成 URL property 验证，不要写入或覆盖 Content Posting 的 verified-pull-domain。");
         respVO.getChecklist().add("在商务开发者后台为发布域名 " + apiClient.getUrlPropertyDomain() + " 提交 URL property 验证（bucket tk-video-create）。");
         respVO.getChecklist().add("OSS 源站 " + apiClient.getUrlPropertyOssOrigin() + " 可作为识别来源说明，但不能替代商务 URL property，也不可写入 TIKTOK/verified-pull-domain。");
-        respVO.getChecklist().add("后续 /business/video/publish/ 的 video_url 必须来自已验证域名 https://tkpublish.fnn.net.cn。本功能分支已实现发布并挂载，但在普通观众能点击 Watch Now 之前不得部署到生产。");
+        respVO.getChecklist().add("后续 /business/video/publish/ 的 video_url 必须来自已验证域名 https://tkpublish.fnn.net.cn。工作台已提供「发布并挂载」；商务应用仍在审核中、凭证未填写时调用可能失败。成功标准是普通观众能点击 Watch Now。");
         return respVO;
     }
 
