@@ -418,6 +418,22 @@
         </el-tab-pane>
       </el-tabs>
     </ContentWrap>
+
+    <el-dialog v-model="authQrVisible" title="商务发布授权" width="480px" destroy-on-close @closed="authAuthorizeUrl = ''">
+      <div class="auth-qr-box">
+        <p class="auth-qr-steps">请用<strong>已经登录要授权的那个 TikTok 账号</strong>的手机，扫描下面的二维码。扫码后会打开 <strong>TikTok 官方授权页</strong>，请在手机上确认并同意权限。</p>
+        <p class="muted">授权完成后，回到这台电脑，点击「我已完成授权」，我们会重新查询账号是否已授权。这不是我们自己的登录接口，也不会绕过官方授权页。</p>
+        <div class="auth-qr-canvas">
+          <Qrcode v-if="authAuthorizeUrl" :text="authAuthorizeUrl" :width="240" />
+        </div>
+        <p class="muted">如果手机扫不了码，可以点「在电脑上打开授权页」，用当前浏览器完成同样的官方授权。</p>
+      </div>
+      <template #footer>
+        <el-button @click="authQrVisible = false">关闭</el-button>
+        <el-button @click="openAuthorizeInBrowser">在电脑上打开授权页</el-button>
+        <el-button type="primary" :loading="accountLoading" @click="confirmAuthorizeDone">我已完成授权</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 <script setup lang="ts">
@@ -437,6 +453,7 @@ import {
   type TkBusinessCenterReadyVideoVO,
   type TkBusinessCenterTtoPrerequisiteVO
 } from '@/api/tk/businessPublishCenter'
+import { Qrcode } from '@/components/Qrcode'
 
 defineOptions({ name: 'TkBusinessPublishCenter' })
 
@@ -450,6 +467,8 @@ const profile = ref<any>()
 const insights = ref<any>()
 const tokenInfo = ref<any>()
 const insightRange = ref<string[]>()
+const authQrVisible = ref(false)
+const authAuthorizeUrl = ref('')
 
 const publishForm = reactive<TkBusinessCenterPublishReq & { photoImages: string[] }>({
   businessAccountId: 0,
@@ -964,8 +983,22 @@ async function startAuthorize() {
     message.warning(data?.failReason || '未获取到商务发布授权地址，请检查授权配置后重试')
     return
   }
-  window.open(authorizeUrl, 'tk-business-auth', 'width=920,height=760')
-  message.success('已打开商务发布授权页')
+  authAuthorizeUrl.value = authorizeUrl
+  authQrVisible.value = true
+}
+
+function openAuthorizeInBrowser() {
+  if (!authAuthorizeUrl.value) {
+    message.warning('未获取到商务发布授权地址，请检查授权配置后重试')
+    return
+  }
+  window.open(authAuthorizeUrl.value, 'tk-business-auth', 'width=920,height=760')
+  message.success('已在电脑上打开 TikTok 官方授权页')
+}
+
+async function confirmAuthorizeDone() {
+  await loadAccounts()
+  message.success('已重新查询授权状态。若列表里还没有新账号或状态未更新，请稍等几秒后再点一次，并确认手机上已经点了同意。')
 }
 
 async function unbindAccount(row: TkTiktokBusinessAccountVO) {
@@ -984,6 +1017,7 @@ function onAuthMessage(event: MessageEvent) {
   if (!payload || payload.type !== 'TK_TIKTOK_BUSINESS_AUTH_RESULT') return
   if (payload.success) {
     message.success(payload.message || '商务发布授权完成')
+    authQrVisible.value = false
     loadAccounts()
   } else {
     message.warning(payload.message || '商务发布授权失败，请重新发起授权')
@@ -1419,5 +1453,18 @@ onUnmounted(() => {
 }
 .mb-12px {
   margin-bottom: 12px;
+}
+.auth-qr-box {
+  text-align: center;
+}
+.auth-qr-steps {
+  margin: 0 0 8px;
+  line-height: 1.7;
+  color: #334155;
+}
+.auth-qr-canvas {
+  display: flex;
+  justify-content: center;
+  margin: 16px 0;
 }
 </style>
