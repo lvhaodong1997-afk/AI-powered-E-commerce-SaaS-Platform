@@ -1,6 +1,6 @@
 -- 商务发布中心：纯 Business Organic 发布记录 + 菜单（可重复执行的增量脚本）
 -- 与「视频发布中心」的 Content Posting 发布互不混用。不删除原「发布并挂载」。
--- 使用 LOCK TABLES 串行化 MAX(id)+1，避免并发插入撞号；已存在的菜单/授权不会重复写入。
+-- 使用 GET_LOCK 串行化 MAX(id)+1，避免并发插入撞号；已存在的菜单/授权不会重复写入。不用 LOCK TABLES，以免 INSERT ... SELECT 再读同一张表时报 1100。
 
 CREATE TABLE IF NOT EXISTS `tk_tiktok_business_publish` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
@@ -28,8 +28,8 @@ CREATE TABLE IF NOT EXISTS `tk_tiktok_business_publish` (
   KEY `idx_tk_biz_publish_share` (`share_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='TikTok 商务 Organic 纯发布记录';
 
--- 锁定菜单和角色授权表，再按 MAX(id)+1 插入，避免与并发写入竞态
-LOCK TABLES `system_menu` WRITE, `system_role_menu` WRITE;
+-- 使用会话级 GET_LOCK 串行化 MAX(id)+1，避免并发插入撞号。
+SELECT GET_LOCK('tk_business_publish_center_menu', 30) INTO @tk_menu_lock;
 
 SELECT MIN(parent_id) INTO @tk_parent FROM `system_menu`
 WHERE permission = 'tk:video-publish-center:query' AND type = 2 AND deleted = b'0';
@@ -95,4 +95,4 @@ WHERE rm.deleted = b'0'
       AND existing.tenant_id = rm.tenant_id
   );
 
-UNLOCK TABLES;
+SELECT RELEASE_LOCK('tk_business_publish_center_menu');
