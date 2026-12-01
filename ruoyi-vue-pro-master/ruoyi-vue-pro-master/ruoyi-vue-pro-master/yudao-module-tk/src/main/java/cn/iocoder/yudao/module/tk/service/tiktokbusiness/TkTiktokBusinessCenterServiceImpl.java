@@ -721,7 +721,8 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         record.setLastPollTime(LocalDateTime.now());
         String status = StrUtil.blankToDefault(record.getOfficialStatus(), "").toUpperCase(Locale.ROOT);
         if (status.contains("FAIL") || status.contains("ERROR")) {
-            record.setFailReason(record.getOfficialMessage());
+            String reason = firstDataText(result, "reason", "fail_reason", "error_message", "error");
+            record.setFailReason(StrUtil.blankToDefault(reason, record.getOfficialMessage()));
         }
     }
 

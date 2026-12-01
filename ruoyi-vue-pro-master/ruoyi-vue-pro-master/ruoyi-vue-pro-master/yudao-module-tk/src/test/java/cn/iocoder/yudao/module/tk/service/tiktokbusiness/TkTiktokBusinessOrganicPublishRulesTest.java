@@ -71,6 +71,24 @@ class TkTiktokBusinessOrganicPublishRulesTest {
     }
 
     @Test
+    void photoPublishBody_rejectsPngAndAcceptsJpegOrWebp() {
+        Map<String, Object> jpeg = TkTiktokBusinessOrganicPublishRules.photoPublishBody(
+                "open-1", Arrays.asList("https://tkpublish.fnn.net.cn/a.jpeg"), null,
+                null, "c", false, null, null, null, null, null);
+        assertEquals(Arrays.asList("https://tkpublish.fnn.net.cn/a.jpeg"), jpeg.get("photo_images"));
+        Map<String, Object> webp = TkTiktokBusinessOrganicPublishRules.photoPublishBody(
+                "open-1", Arrays.asList("https://tkpublish.fnn.net.cn/a.webp?x=1"), null,
+                null, "c", false, null, null, null, null, null);
+        assertEquals(Arrays.asList("https://tkpublish.fnn.net.cn/a.webp?x=1"), webp.get("photo_images"));
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                TkTiktokBusinessOrganicPublishRules.photoPublishBody(
+                        "open-1", Arrays.asList("https://tkpublish.fnn.net.cn/a.png"), null,
+                        null, "c", false, null, null, null, null, null));
+        assertTrue(ex.getMessage().contains("PNG"));
+        assertTrue(ex.getMessage().contains("JPG"));
+    }
+
+    @Test
     void mergeCaption_appendsMissingHashtags() {
         assertEquals("hello #cat #dog",
                 TkTiktokBusinessOrganicPublishRules.mergeCaption("hello #cat", Arrays.asList("dog", "#cat", "")));

@@ -24,6 +24,10 @@ public final class TkTiktokBusinessOrganicPublishRules {
 
     public static final int PHOTO_IMAGE_LIMIT = 35;
 
+    /** Official /business/photo/publish/ file types: JPG, JPEG, or WebP. PNG is rejected by TikTok. */
+    public static final Set<String> OFFICIAL_PHOTO_IMAGE_EXTENSIONS = Collections.unmodifiableSet(
+            new java.util.LinkedHashSet<>(Arrays.asList("jpg", "jpeg", "webp")));
+
     /** Page-allowed types for Business Organic local upload. Do not reuse as the default OSS allow-list. */
     public static final Set<String> BUSINESS_PUBLISH_CONTENT_TYPES = Collections.unmodifiableSet(
             new java.util.LinkedHashSet<>(Arrays.asList(
@@ -46,11 +50,35 @@ public final class TkTiktokBusinessOrganicPublishRules {
         if (urls.size() > PHOTO_IMAGE_LIMIT) {
             throw new IllegalArgumentException("图文发布最多 35 张图片");
         }
+        assertOfficialPhotoImageFormats(urls);
         List<String> result = new ArrayList<>();
         for (String url : urls) {
             result.add(requireVerifiedMediaUrl(url, propertyDomain, ossOrigin));
         }
         return Collections.unmodifiableList(result);
+    }
+
+    /**
+     * Official photo posts only accept JPG, JPEG, or WebP. Sending PNG yields
+     * later async status FAILED / file_format_check_failed.
+     */
+    public static void assertOfficialPhotoImageFormats(List<String> photoImages) {
+        if (photoImages == null || photoImages.isEmpty()) {
+            return;
+        }
+        for (String url : photoImages) {
+            String path = url == null ? "" : url.trim();
+            int query = path.indexOf('?');
+            if (query >= 0) {
+                path = path.substring(0, query);
+            }
+            String extension = FileUtil.extName(path).toLowerCase(Locale.ROOT);
+            if (!OFFICIAL_PHOTO_IMAGE_EXTENSIONS.contains(extension)) {
+                String shown = StrUtil.isBlank(extension) ? "当前文件" : extension.toUpperCase(Locale.ROOT);
+                throw new IllegalArgumentException(
+                        "官方图文发布仅支持 JPG、JPEG 或 WebP 图片，不支持 " + shown + "。请改用这些格式后重试。");
+            }
+        }
     }
 
     /**
@@ -151,6 +179,7 @@ public final class TkTiktokBusinessOrganicPublishRules {
         if (photoImages == null || photoImages.isEmpty()) {
             throw new IllegalArgumentException("商务图文发布需要 photo_images");
         }
+        assertOfficialPhotoImageFormats(photoImages);
         Map<String, Object> postInfo = new LinkedHashMap<>();
         putRequiredOrganicDisclosure(postInfo);
         postInfo.put("privacy_level", StrUtil.blankToDefault(privacyLevel, "PUBLIC_TO_EVERYONE").trim());

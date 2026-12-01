@@ -167,10 +167,10 @@
               <el-input v-model="publishForm.videoUrl" placeholder="https://tkpublish.fnn.net.cn/..." />
             </el-form-item>
             <el-form-item v-if="publishForm.mediaType === 'PHOTO'" label="图文图片">
-              <el-upload multiple :show-file-list="true" :http-request="uploadPhotoFile" accept="image/jpeg,image/png,image/webp">
+              <el-upload multiple :show-file-list="true" :http-request="uploadPhotoFile" accept="image/jpeg,image/webp">
                 <el-button :loading="uploading">上传图片（最多 35 张）</el-button>
               </el-upload>
-              <div class="muted">已选 {{ publishForm.photoImages.length }} 张，封面索引 {{ publishForm.photoCoverIndex }}</div>
+              <div class="muted">已选 {{ publishForm.photoImages.length }} 张，封面索引 {{ publishForm.photoCoverIndex }}。官方图文仅支持 JPG、JPEG 或 WebP，不支持 PNG。</div>
             </el-form-item>
             <el-form-item v-if="publishForm.mediaType === 'PHOTO'" label="标题 / 封面">
               <el-input v-model="publishForm.title" placeholder="可选标题" class="!w-280px" />
@@ -233,7 +233,9 @@
             <el-table-column label="状态" width="140">
               <template #default="{ row }">{{ formatOfficialStatus(row.officialStatus) }}</template>
             </el-table-column>
-            <el-table-column label="官方信息" min-width="180" prop="officialMessage" />
+            <el-table-column label="官方信息" min-width="220">
+              <template #default="{ row }">{{ officialInfoText(row) }}</template>
+            </el-table-column>
             <el-table-column label="操作" width="120">
               <template #default="{ row }">
                 <el-button link type="primary" :disabled="!row.id && !row.shareId" @click="pollRecord(row)">轮询状态</el-button>
@@ -636,6 +638,10 @@ const OFFICIAL_STATUS_LABELS: Record<string, string> = {
   ERROR: '失败'
 }
 
+const OFFICIAL_FAIL_REASON_LABELS: Record<string, string> = {
+  FILE_FORMAT_CHECK_FAILED: '文件格式校验失败（官方图文仅支持 JPG、JPEG 或 WebP，不支持 PNG）'
+}
+
 function fieldLabel(key: string) {
   return FIELD_LABELS[key] || key
 }
@@ -658,6 +664,23 @@ function formatCommentStatus(value?: string) {
 function formatOfficialStatus(value?: string) {
   if (!value) return '—'
   return OFFICIAL_STATUS_LABELS[String(value).toUpperCase()] || value
+}
+
+function formatOfficialFailReason(value?: string) {
+  if (!value) return ''
+  return OFFICIAL_FAIL_REASON_LABELS[String(value).toUpperCase()] || value
+}
+
+function officialInfoText(row: { officialStatus?: string; officialMessage?: string; failReason?: string }) {
+  const failed = /FAIL|ERROR/i.test(String(row?.officialStatus || ''))
+  if (failed && row?.failReason && !/^ok$/i.test(String(row.failReason).trim())) {
+    return formatOfficialFailReason(row.failReason)
+  }
+  const message = row?.officialMessage
+  if (failed && message && /^ok$/i.test(String(message).trim()) && row?.failReason) {
+    return formatOfficialFailReason(row.failReason)
+  }
+  return message || '—'
 }
 
 function formatPrivacy(value: any) {
@@ -936,12 +959,13 @@ async function selectAndLoadProfile(row: TkTiktokBusinessAccountVO) {
 
 async function startAuthorize() {
   const data = await TkTiktokBusinessAccountApi.authorizeByRedirect({})
-  if (data?.authorizeUrl) {
-    window.open(data.authorizedUrl, 'tk-business-auth', 'width=920,height=760')
-    message.success('已打开商务发布授权页')
+  const authorizeUrl = data?.authorizeUrl
+  if (!authorizeUrl) {
+    message.warning(data?.failReason || '未获取到商务发布授权地址，请检查授权配置后重试')
     return
   }
-  message.warning(data?.failReason || '商务发布授权配置不完整')
+  window.open(authorizeUrl, 'tk-business-auth', 'width=920,height=760')
+  message.success('已打开商务发布授权页')
 }
 
 async function unbindAccount(row: TkTiktokBusinessAccountVO) {
@@ -989,6 +1013,13 @@ async function uploadVideoFile(option: any) {
 }
 
 async function uploadPhotoFile(option: any) {
+  const name = String(option?.file?.name || '')
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+  if (ext && !['jpg', 'jpeg', 'webp'].includes(ext)) {
+    message.warning('官方图文仅支持 JPG、JPEG 或 WebP，不支持 ' + ext.toUpperCase())
+    option.onError?.(new Error('unsupported photo type'))
+    return
+  }
   uploading.value = true
   try {
     const form = new FormData()
@@ -1090,7 +1121,12 @@ async function pollRecord(row: TkBusinessCenterPublishVO) {
   if (!row.id) return
   const data = await TkBusinessPublishCenterApi.pollPublish(row.id)
   Object.assign(row, data)
-  message.success(data.officialStatus || data.officialMessage || '已轮询官方状态')
+  const failed = /FAIL|ERROR/i.test(String(data.officialStatus || ''))
+  if (failed) {
+    message.warning(officialInfoText(data) || formatOfficialStatus(data.officialStatus) || '官方发布失败')
+  } else {
+    message.success(formatOfficialStatus(data.officialStatus) || data.officialMessage || '已轮询官方状态')
+  }
 }
 
 async function loadVideos(cursor?: string) {
