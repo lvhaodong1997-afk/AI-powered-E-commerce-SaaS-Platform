@@ -1,14 +1,17 @@
 package cn.iocoder.yudao.module.tk.service.tiktokbusiness;
 
+import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Business Organic 纯发布（不挂载 TTO）。
@@ -19,6 +22,13 @@ import java.util.Map;
 public final class TkTiktokBusinessOrganicPublishRules {
 
     public static final int PHOTO_IMAGE_LIMIT = 35;
+
+    /** Page-allowed types for Business Organic local upload. Do not reuse as the default OSS allow-list. */
+    public static final Set<String> BUSINESS_PUBLISH_CONTENT_TYPES = Collections.unmodifiableSet(
+            new java.util.LinkedHashSet<>(Arrays.asList(
+                    "video/mp4", "video/quicktime", "video/mov", "video/webm",
+                    "image/jpeg", "image/png", "image/webp")));
+
 
     private TkTiktokBusinessOrganicPublishRules() {
     }
@@ -40,6 +50,31 @@ public final class TkTiktokBusinessOrganicPublishRules {
             result.add(requireVerifiedMediaUrl(url, propertyDomain, ossOrigin));
         }
         return Collections.unmodifiableList(result);
+    }
+
+    /**
+     * Derive a safe Content-Type from the file extension. The supplied multipart MIME is ignored
+     * so a crafted Content-Type cannot widen the allow-list.
+     */
+    public static String normalizeBusinessMediaContentType(String fileName, String supplied) {
+        String extension = FileUtil.extName(fileName == null ? "" : fileName).toLowerCase(Locale.ROOT);
+        switch (extension) {
+            case "mp4":
+                return "video/mp4";
+            case "mov":
+                return "video/quicktime";
+            case "webm":
+                return "video/webm";
+            case "jpg":
+            case "jpeg":
+                return "image/jpeg";
+            case "png":
+                return "image/png";
+            case "webp":
+                return "image/webp";
+            default:
+                throw new IllegalArgumentException("仅支持 mp4 / mov / webm 视频或 jpeg / png / webp 图片");
+        }
     }
 
     public static String mergeCaption(String caption, List<String> hashtags) {

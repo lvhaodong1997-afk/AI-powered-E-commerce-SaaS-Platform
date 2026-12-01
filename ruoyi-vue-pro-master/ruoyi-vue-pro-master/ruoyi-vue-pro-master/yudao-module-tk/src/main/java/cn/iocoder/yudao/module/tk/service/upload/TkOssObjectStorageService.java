@@ -319,7 +319,18 @@ public class TkOssObjectStorageService implements TkOssObjectStorageClient {
     }
 
     public ObjectMetadata uploadFile(String objectKey, Path source, long maxBytes, String contentType) {
-        if (!java.util.Arrays.asList("video/mp4", "video/quicktime", "video/mov", "video/webm", "image/jpeg").contains(contentType)) {
+        return uploadFile(objectKey, source, maxBytes, contentType,
+                java.util.Arrays.asList("video/mp4", "video/quicktime", "video/mov", "video/webm", "image/jpeg"));
+    }
+
+    /**
+     * Same as {@link #uploadFile(String, Path, long, String)} but with a caller-supplied allow-list.
+     * Existing publish/material callers keep the default list; Business Organic local upload
+     * may additionally allow image/png and image/webp.
+     */
+    public ObjectMetadata uploadFile(String objectKey, Path source, long maxBytes, String contentType,
+                                     java.util.Collection<String> allowedContentTypes) {
+        if (allowedContentTypes == null || !allowedContentTypes.contains(contentType)) {
             throw new IllegalArgumentException("不支持的 OSS 媒体类型");
         }
         HttpURLConnection connection = null;

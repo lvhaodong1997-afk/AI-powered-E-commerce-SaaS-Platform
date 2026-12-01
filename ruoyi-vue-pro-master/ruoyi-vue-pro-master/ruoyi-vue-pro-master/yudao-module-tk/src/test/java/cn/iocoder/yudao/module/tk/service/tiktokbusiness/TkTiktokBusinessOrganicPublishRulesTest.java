@@ -89,6 +89,34 @@ class TkTiktokBusinessOrganicPublishRulesTest {
     }
 
     @Test
+    void normalizeBusinessMediaContentType_supportsPageTypesAndIgnoresSuppliedMime() {
+        assertEquals("video/mp4", TkTiktokBusinessOrganicPublishRules.normalizeBusinessMediaContentType(
+                "clip.mp4", "application/octet-stream"));
+        assertEquals("video/quicktime", TkTiktokBusinessOrganicPublishRules.normalizeBusinessMediaContentType(
+                "clip.mov", "video/mp4"));
+        assertEquals("image/png", TkTiktokBusinessOrganicPublishRules.normalizeBusinessMediaContentType(
+                "cover.png", "image/jpeg"));
+        assertEquals("image/webp", TkTiktokBusinessOrganicPublishRules.normalizeBusinessMediaContentType(
+                "cover.webp", null));
+        assertTrue(TkTiktokBusinessOrganicPublishRules.BUSINESS_PUBLISH_CONTENT_TYPES.contains("image/png"));
+        assertTrue(TkTiktokBusinessOrganicPublishRules.BUSINESS_PUBLISH_CONTENT_TYPES.contains("image/webp"));
+        assertThrows(IllegalArgumentException.class, () ->
+                TkTiktokBusinessOrganicPublishRules.normalizeBusinessMediaContentType("note.gif", "image/gif"));
+        assertThrows(IllegalArgumentException.class, () ->
+                TkTiktokBusinessOrganicPublishRules.normalizeBusinessMediaContentType("page.svg", "image/svg+xml"));
+    }
+
+    @Test
+    void requireVerifiedMediaUrl_doesNotRewriteAssetPlantHost() {
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                TkTiktokBusinessOrganicPublishRules.requireVerifiedMediaUrl(
+                        "https://tkassetplant.fnn.net.cn/tk/1/2/clip.mp4", DOMAIN, OSS));
+        assertNotNull(ex.getMessage());
+        assertFalse(ex.getMessage().contains("https://tkpublish.fnn.net.cn/tk/1/2/clip.mp4"));
+        assertTrue(ex.getMessage().contains("已验证"));
+    }
+
+    @Test
     void requireVerifiedMediaUrls_enforcesLimit() {
         List<String> tooMany = CollectionsN(36);
         assertThrows(IllegalArgumentException.class, () ->

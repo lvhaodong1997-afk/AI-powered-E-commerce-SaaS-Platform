@@ -1,11 +1,12 @@
 package cn.iocoder.yudao.module.tk.service.tiktokbusiness;
 
+import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
-import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.TkTiktokTtoTcmAccountPageReqVO;
 import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.TkTiktokTtoTcmAccountRespVO;
 import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.businesscenter.TkTiktokBusinessCenterMediaUploadRespVO;
@@ -21,8 +22,11 @@ import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokBusinessAccountMapper;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokBusinessPublishMapper;
 import cn.iocoder.yudao.module.tk.enums.TkGenerationStatusEnum;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
+import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules;
 import cn.iocoder.yudao.module.tk.service.tiktoktcm.TkTiktokTtoTcmAccountService;
+import cn.iocoder.yudao.module.tk.service.upload.TkOssObjectStorageService;
+import cn.iocoder.yudao.module.tk.service.upload.TkPublishFilePreparationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,12 +34,18 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.annotation.Resource;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.tk.enums.ErrorCodeConstants.TK_TIKTOK_BUSINESS_CENTER_API_FAILED;
@@ -78,7 +88,9 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Resource
     private TkDataScopeService dataScopeService;
     @Resource
-    private FileApi fileApi;
+    private TkOssObjectStorageService ossObjectStorageService;
+    @Resource
+    private TkPublishFilePreparationService publishFilePreparationService;
     @Resource
     private TkTiktokTtoTcmAccountService tcmAccountService;
 
@@ -137,7 +149,14 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
                 vo.setPublicUrl(TkTiktokBusinessOrganicPublishRules.requireVerifiedMediaUrl(
                         task.getOutputUrl(), apiClient.getUrlPropertyDomain(), apiClient.getUrlPropertyOssOrigin()));
             } catch (IllegalArgumentException ex) {
-                vo.setUrlReadyReason(ex.getMessage());
+                // Do not copy 50 videos while listing; mark owned material-bucket cuts selectable
+                // and copy/re-upload to the publish bucket at publish time.
+                if (canPrepareToPublishBucket(task.getOutputUrl())) {
+                    vo.setPublicUrl(task.getOutputUrl());
+                    vo.setUrlReadyReason("发布时将拷贝到已验证域名 https://tkpublish.fnn.net.cn/");
+                } else {
+                    vo.setUrlReadyReason(ex.getMessage());
+                }
             }
             list.add(vo);
         }
@@ -149,19 +168,76 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         if (file == null || file.isEmpty()) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "请选择要上传的文件");
         }
+        TkUserScope scope = dataScopeService.getCurrentScope();
+        Long companyId = dataScopeService.getWritableCompanyId(null);
+        if (scope.getTenantId() == null || companyId == null) {
+            throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "当前账号缺少租户或公司范围，无法上传到发布桶");
+        }
+        if (!ossObjectStorageService.isPublishEnabled()) {
+            throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID,
+                    "尚未配置已验证发布 OSS（https://tkpublish.fnn.net.cn/，bucket tk-video-create）");
+        }
+        TkOssObjectStorageService target = ossObjectStorageService.publishStorage();
+        if (!target.isConfigured()) {
+            throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID,
+                    "尚未配置已验证发布 OSS（https://tkpublish.fnn.net.cn/，bucket tk-video-create）");
+        }
+        String fileName = StrUtil.blankToDefault(file.getOriginalFilename(), "media");
+        String mime;
         try {
-            String originalUrl = fileApi.createFile(file.getBytes(), file.getOriginalFilename(),
-                    "tk/business-publish", file.getContentType());
+            mime = TkTiktokBusinessOrganicPublishRules.normalizeBusinessMediaContentType(fileName, file.getContentType());
+        } catch (IllegalArgumentException ex) {
+            throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, ex.getMessage());
+        }
+        boolean image = mime.startsWith("image/");
+        long maxBytes = image ? 20_000_000L : 1_000_000_000L;
+        if (file.getSize() > maxBytes) {
+            throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID,
+                    image ? "请选择不超过 20MB 的图片" : "请选择不超过 1GB 的视频");
+        }
+        String ext = FileUtil.extName(fileName).toLowerCase(Locale.ROOT);
+        String prefix = StrUtil.removeSuffix(StrUtil.blankToDefault(
+                ossObjectStorageService.publishConfig().getUploadPathPrefix(), "tk"), "/");
+        String key = prefix + "/" + scope.getTenantId() + "/" + companyId
+                + "/business-publish/" + UUID.randomUUID() + "." + ext;
+        target.validateOwnedKey(key, scope.getTenantId(), companyId);
+        Path temp = null;
+        boolean uploaded = false;
+        try {
+            temp = Files.createTempFile("tk-business-publish-", "." + ext);
+            try (InputStream input = file.getInputStream(); OutputStream output = Files.newOutputStream(temp)) {
+                if (TkOssObjectStorageService.copyBounded(input, output, maxBytes) != file.getSize()) {
+                    throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "文件大小与上传信息不一致");
+                }
+            }
+            target.uploadFile(key, temp, maxBytes, mime,
+                    TkTiktokBusinessOrganicPublishRules.BUSINESS_PUBLISH_CONTENT_TYPES);
+            uploaded = true;
             String publicUrl = TkTiktokBusinessOrganicPublishRules.requireVerifiedMediaUrl(
-                    originalUrl, apiClient.getUrlPropertyDomain(), apiClient.getUrlPropertyOssOrigin());
+                    target.unsignedUrl(key), apiClient.getUrlPropertyDomain(), apiClient.getUrlPropertyOssOrigin());
             TkTiktokBusinessCenterMediaUploadRespVO resp = new TkTiktokBusinessCenterMediaUploadRespVO();
-            resp.setOriginalUrl(originalUrl);
+            resp.setOriginalUrl(publicUrl);
             resp.setUrl(publicUrl);
             return resp;
+        } catch (ServiceException ex) {
+            if (uploaded) {
+                try { target.deleteObject(key); } catch (RuntimeException ignored) { }
+            }
+            throw ex;
         } catch (IllegalArgumentException ex) {
+            if (uploaded) {
+                try { target.deleteObject(key); } catch (RuntimeException ignored) { }
+            }
             throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID, ex.getMessage());
         } catch (Exception ex) {
+            if (uploaded) {
+                try { target.deleteObject(key); } catch (RuntimeException cleanup) { ex.addSuppressed(cleanup); }
+            }
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "上传失败：" + ex.getMessage());
+        } finally {
+            if (temp != null) {
+                try { Files.deleteIfExists(temp); } catch (IOException ignored) { }
+            }
         }
     }
 
@@ -186,9 +262,7 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
             } else if ("VIDEO".equals(mediaType)) {
                 String videoUrl = resolveVideoUrl(reqVO);
                 String thumb = StrUtil.isBlank(reqVO.getCustomThumbnailUrl()) ? null
-                        : TkTiktokBusinessOrganicPublishRules.requireVerifiedMediaUrl(
-                        reqVO.getCustomThumbnailUrl(), apiClient.getUrlPropertyDomain(),
-                        apiClient.getUrlPropertyOssOrigin());
+                        : ensureVerifiedPublishUrl(reqVO.getCustomThumbnailUrl(), currentTenantId(), currentCompanyId());
                 Map<String, Object> body = TkTiktokBusinessOrganicPublishRules.videoPublishBody(
                         ctx.openId, videoUrl, caption, draft, reqVO.getLocationId(), reqVO.getLocationName(),
                         reqVO.getDisableComment(), reqVO.getDisableDuet(), reqVO.getDisableStitch(),
@@ -538,6 +612,8 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
 
     private String resolveVideoUrl(TkTiktokBusinessCenterPublishReqVO reqVO) {
         String raw = reqVO.getVideoUrl();
+        Long tenantId = currentTenantId();
+        Long companyId = currentCompanyId();
         if (StrUtil.isBlank(raw) && reqVO.getGenerationTaskId() != null) {
             TkGenerationTaskDO task = generationTaskMapper.selectById(reqVO.getGenerationTaskId());
             if (task == null || !TkGenerationStatusEnum.SUCCESS.equals(task.getStatus())
@@ -546,21 +622,85 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
             }
             dataScopeService.validateReadable(task.getTenantId(), task.getCompanyId(), null);
             raw = task.getOutputUrl();
+            tenantId = task.getTenantId();
+            companyId = task.getCompanyId();
+        }
+        return ensureVerifiedPublishUrl(raw, tenantId, companyId);
+    }
+
+    private List<String> resolvePhotoUrls(TkTiktokBusinessCenterPublishReqVO reqVO) {
+        List<String> images = reqVO.getPhotoImages();
+        if (images == null || images.isEmpty()) {
+            throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID, "图文发布需要至少 1 张已验证域名上的图片 URL");
+        }
+        if (images.size() > TkTiktokBusinessOrganicPublishRules.PHOTO_IMAGE_LIMIT) {
+            throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID, "图文发布最多 35 张图片");
+        }
+        Long tenantId = currentTenantId();
+        Long companyId = currentCompanyId();
+        List<String> result = new ArrayList<>();
+        for (String image : images) {
+            result.add(ensureVerifiedPublishUrl(image, tenantId, companyId));
+        }
+        return result;
+    }
+
+    /**
+     * Prefer an already-verified tpublish URL (including same-bucket OSS origin rewrite).
+     * Otherwise copy or re-upload an owned object from the material bucket onto the publish bucket.
+     * Never rewrite tkassetplant.fnn.net.cn to the verified host in place.
+     */
+    private String ensureVerifiedPublishUrl(String raw, Long tenantId, Long companyId) {
+        if (StrUtil.isBlank(raw)) {
+            throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID, "缺少媒体地址");
         }
         try {
             return TkTiktokBusinessOrganicPublishRules.requireVerifiedMediaUrl(
                     raw, apiClient.getUrlPropertyDomain(), apiClient.getUrlPropertyOssOrigin());
-        } catch (IllegalArgumentException ex) {
-            throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID, ex.getMessage());
+        } catch (IllegalArgumentException first) {
+            if (!publishFilePreparationService.isEnabled() || tenantId == null || companyId == null) {
+                throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID, first.getMessage());
+            }
+            try {
+                String copied = publishFilePreparationService.prepareOwned(raw, tenantId, companyId);
+                return TkTiktokBusinessOrganicPublishRules.requireVerifiedMediaUrl(
+                        copied, apiClient.getUrlPropertyDomain(), apiClient.getUrlPropertyOssOrigin());
+            } catch (RuntimeException ex) {
+                throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID,
+                        first.getMessage() + "；尝试拷贝到发布桶失败：" + ex.getMessage());
+            }
         }
     }
 
-    private List<String> resolvePhotoUrls(TkTiktokBusinessCenterPublishReqVO reqVO) {
+    private boolean canPrepareToPublishBucket(String url) {
+        if (!publishFilePreparationService.isEnabled() || StrUtil.isBlank(url)) {
+            return false;
+        }
         try {
-            return TkTiktokBusinessOrganicPublishRules.requireVerifiedMediaUrls(
-                    reqVO.getPhotoImages(), apiClient.getUrlPropertyDomain(), apiClient.getUrlPropertyOssOrigin());
+            ossObjectStorageService.storageForUrl(url);
         } catch (IllegalArgumentException ex) {
-            throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID, ex.getMessage());
+            return false;
+        }
+        String path = url;
+        int q = path.indexOf('?');
+        if (q >= 0) {
+            path = path.substring(0, q);
+        }
+        String extension = FileUtil.extName(path).toLowerCase(Locale.ROOT);
+        return java.util.Arrays.asList("mp4", "mov", "webm", "jpg", "jpeg", "webp", "png").contains(extension);
+    }
+
+    private Long currentTenantId() {
+        TkUserScope scope = dataScopeService.getCurrentScope();
+        return scope == null ? null : scope.getTenantId();
+    }
+
+    private Long currentCompanyId() {
+        try {
+            return dataScopeService.getWritableCompanyId(null);
+        } catch (RuntimeException ex) {
+            TkUserScope scope = dataScopeService.getCurrentScope();
+            return scope == null ? null : scope.getCompanyId();
         }
     }
 

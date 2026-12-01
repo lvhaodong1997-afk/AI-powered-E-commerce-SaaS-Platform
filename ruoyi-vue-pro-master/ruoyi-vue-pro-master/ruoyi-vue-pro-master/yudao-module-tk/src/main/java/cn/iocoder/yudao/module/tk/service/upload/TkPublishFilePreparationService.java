@@ -66,7 +66,7 @@ public class TkPublishFilePreparationService {
 
     private String prepare(TkOssObjectStorageService source, String key) {
         String extension = cn.hutool.core.io.FileUtil.extName(key).toLowerCase(java.util.Locale.ROOT);
-        if (!java.util.Arrays.asList("mp4", "mov", "webm", "jpg", "jpeg", "webp").contains(extension))
+        if (!java.util.Arrays.asList("mp4", "mov", "webm", "jpg", "jpeg", "webp", "png").contains(extension))
             throw new IllegalArgumentException("只能准备视频或发布图片，内部附件禁止公开");
         TkOssObjectStorageService target = storage.publishStorage();
         if (source.bucket().equals(target.bucket()) && !source.hasPrivateObjectAcl(key)) return target.unsignedUrl(key);
