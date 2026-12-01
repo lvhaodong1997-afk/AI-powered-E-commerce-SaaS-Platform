@@ -15,9 +15,10 @@ import java.util.Set;
 
 /**
  * Business Organic 纯发布（不挂载 TTO）。
- * 不传 tto_invite_link / is_branded_content / is_brand_organic。
- * 官方文档：POST /business/video/publish/ 的 post_info 可为 {}；
- * tto_invite_link 仅在 is_branded_content=true 且达人已加入活动时生效。
+ * 官方现行要求：图文与视频的 post_info.is_brand_organic、post_info.is_branded_content 均为 Required。
+ * 纯发布固定传 false，不传 tto_invite_link，也不要把这两个字段设为 true。
+ * 视频文档对 post_info 仍写“可为空对象 {}”，但字段表已标 Required，线上也会因缺字段拒绝。
+ * tto_invite_link 仅在 is_branded_content=true 且达人已加入活动时生效，本页不传。
  */
 public final class TkTiktokBusinessOrganicPublishRules {
 
@@ -113,6 +114,7 @@ public final class TkTiktokBusinessOrganicPublishRules {
             throw new IllegalArgumentException("商务发布需要 business_id 和已验证 video_url");
         }
         Map<String, Object> postInfo = new LinkedHashMap<>();
+        putRequiredOrganicDisclosure(postInfo);
         if (StrUtil.isNotBlank(caption)) {
             postInfo.put("caption", caption);
         }
@@ -150,6 +152,7 @@ public final class TkTiktokBusinessOrganicPublishRules {
             throw new IllegalArgumentException("商务图文发布需要 photo_images");
         }
         Map<String, Object> postInfo = new LinkedHashMap<>();
+        putRequiredOrganicDisclosure(postInfo);
         postInfo.put("privacy_level", StrUtil.blankToDefault(privacyLevel, "PUBLIC_TO_EVERYONE").trim());
         if (StrUtil.isNotBlank(title)) {
             postInfo.put("title", title.trim());
@@ -177,23 +180,47 @@ public final class TkTiktokBusinessOrganicPublishRules {
 
     public static void assertNoBrandedOrInviteFields(Map<String, Object> body) {
         if (body == null) {
-            return;
+            throw new IllegalStateException("商务纯发布请求体不能为空");
         }
-        rejectBrandedKeys(body, "请求根对象");
+        rejectInviteLink(body, "请求根对象");
+        rejectRootDisclosureFlags(body);
         Object postInfo = body.get("post_info");
-        if (postInfo instanceof Map) {
-            rejectBrandedKeys((Map<?, ?>) postInfo, "post_info");
+        if (!(postInfo instanceof Map)) {
+            throw new IllegalStateException("商务纯发布需要 post_info，且必须包含 is_brand_organic=false 与 is_branded_content=false");
+        }
+        Map<?, ?> info = (Map<?, ?>) postInfo;
+        rejectInviteLink(info, "post_info");
+        requireFalseDisclosure(info, "is_brand_organic");
+        requireFalseDisclosure(info, "is_branded_content");
+    }
+
+    /** Official Required disclosure flags for a non-branded organic post. Never omit, never true. */
+    private static void putRequiredOrganicDisclosure(Map<String, Object> postInfo) {
+        postInfo.put("is_brand_organic", Boolean.FALSE);
+        postInfo.put("is_branded_content", Boolean.FALSE);
+    }
+
+    private static void rejectInviteLink(Map<?, ?> map, String where) {
+        if (map.containsKey("tto_invite_link")) {
+            throw new IllegalStateException("商务纯发布不得在" + where + "中传 tto_invite_link"
+                    + "（该字段用于品牌内容 / TTO 挂载，请使用「发布并挂载」）");
         }
     }
 
-    private static void rejectBrandedKeys(Map<?, ?> map, String where) {
-        for (Object key : map.keySet()) {
-            String name = String.valueOf(key);
-            if ("tto_invite_link".equals(name) || "is_branded_content".equals(name)
-                    || "is_brand_organic".equals(name)) {
-                throw new IllegalStateException("商务纯发布不得在" + where + "中传 " + name
-                        + "（该字段用于品牌内容 / TTO 挂载，请使用「发布并挂载」）");
+    private static void rejectRootDisclosureFlags(Map<?, ?> body) {
+        for (String name : new String[] {"is_brand_organic", "is_branded_content"}) {
+            if (body.containsKey(name)) {
+                throw new IllegalStateException("商务纯发布不得在请求根对象中传 " + name + "，该字段只属于 post_info 且必须为 false");
             }
+        }
+    }
+
+    private static void requireFalseDisclosure(Map<?, ?> map, String name) {
+        if (!map.containsKey(name)) {
+            throw new IllegalStateException("商务纯发布的 post_info 必须包含 " + name + "=false（官方 Required，省略会被拒绝）");
+        }
+        if (!Boolean.FALSE.equals(map.get(name))) {
+            throw new IllegalStateException("商务纯发布的 post_info." + name + " 必须为 false，禁止传 true 或其它值");
         }
     }
 

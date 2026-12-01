@@ -28,7 +28,7 @@ class TkTiktokBusinessOrganicPublishRulesTest {
     }
 
     @Test
-    void videoPublishBody_omitsBrandedFieldsAndSupportsDraft() {
+    void videoPublishBody_sendsFalseDisclosureFlagsAndSupportsDraft() {
         Map<String, Object> body = TkTiktokBusinessOrganicPublishRules.videoPublishBody(
                 "open-1", "https://tkpublish.fnn.net.cn/a.mp4", "hello #cat",
                 true, "loc-1", "Tokyo", Boolean.FALSE, null, null, Boolean.TRUE, 1000, null);
@@ -36,6 +36,7 @@ class TkTiktokBusinessOrganicPublishRulesTest {
         assertEquals("https://tkpublish.fnn.net.cn/a.mp4", body.get("video_url"));
         assertFalse(body.containsKey("tto_invite_link"));
         assertFalse(body.containsKey("is_branded_content"));
+        assertFalse(body.containsKey("is_brand_organic"));
         @SuppressWarnings("unchecked")
         Map<String, Object> postInfo = (Map<String, Object>) body.get("post_info");
         assertEquals("hello #cat", postInfo.get("caption"));
@@ -44,13 +45,14 @@ class TkTiktokBusinessOrganicPublishRulesTest {
         assertEquals("Tokyo", postInfo.get("location_name"));
         assertEquals(Boolean.TRUE, postInfo.get("is_ai_generated"));
         assertFalse(postInfo.containsKey("tto_invite_link"));
-        assertFalse(postInfo.containsKey("is_branded_content"));
-        assertFalse(postInfo.containsKey("is_brand_organic"));
+        assertEquals(Boolean.FALSE, postInfo.get("is_branded_content"));
+        assertEquals(Boolean.FALSE, postInfo.get("is_brand_organic"));
         assertFalse(postInfo.containsKey("privacy_level"));
+        TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(body);
     }
 
     @Test
-    void photoPublishBody_omitsBrandedFieldsAndUsesCaptionAndDraft() {
+    void photoPublishBody_sendsFalseDisclosureFlagsAndUsesCaptionAndDraft() {
         Map<String, Object> body = TkTiktokBusinessOrganicPublishRules.photoPublishBody(
                 "open-1", Arrays.asList("https://tkpublish.fnn.net.cn/a.jpg"), 0,
                 "title", "caption #tag", true, null, null, "PUBLIC_TO_EVERYONE", Boolean.FALSE, Boolean.TRUE);
@@ -62,9 +64,10 @@ class TkTiktokBusinessOrganicPublishRulesTest {
         assertEquals("title", postInfo.get("title"));
         assertEquals("caption #tag", postInfo.get("caption"));
         assertEquals(Boolean.TRUE, postInfo.get("is_draft"));
-        assertFalse(postInfo.containsKey("is_branded_content"));
-        assertFalse(postInfo.containsKey("is_brand_organic"));
+        assertEquals(Boolean.FALSE, postInfo.get("is_branded_content"));
+        assertEquals(Boolean.FALSE, postInfo.get("is_brand_organic"));
         assertFalse(postInfo.containsKey("tto_invite_link"));
+        TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(body);
     }
 
     @Test
@@ -74,18 +77,46 @@ class TkTiktokBusinessOrganicPublishRulesTest {
     }
 
     @Test
-    void assertNoBrandedOrInviteFields_rejectsInviteLink() {
-        Map<String, Object> body = new HashMap<>();
-        body.put("business_id", "x");
-        Map<String, Object> postInfo = new HashMap<>();
-        postInfo.put("tto_invite_link", "https://www.tiktok.com/t/x");
-        body.put("post_info", postInfo);
+    void assertNoBrandedOrInviteFields_requiresFalseFlagsAndRejectsTrueOrInvite() {
+        Map<String, Object> missing = new HashMap<>();
+        missing.put("business_id", "x");
+        missing.put("post_info", new HashMap<>());
         assertThrows(IllegalStateException.class, () ->
-                TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(body));
-        Map<String, Object> branded = new HashMap<>();
-        branded.put("is_branded_content", false);
+                TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(missing));
+
+        Map<String, Object> invite = new HashMap<>();
+        Map<String, Object> inviteInfo = new HashMap<>();
+        inviteInfo.put("is_brand_organic", Boolean.FALSE);
+        inviteInfo.put("is_branded_content", Boolean.FALSE);
+        inviteInfo.put("tto_invite_link", "https://www.tiktok.com/t/x");
+        invite.put("post_info", inviteInfo);
         assertThrows(IllegalStateException.class, () ->
-                TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(branded));
+                TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(invite));
+
+        Map<String, Object> brandedTrue = new HashMap<>();
+        Map<String, Object> trueInfo = new HashMap<>();
+        trueInfo.put("is_brand_organic", Boolean.FALSE);
+        trueInfo.put("is_branded_content", Boolean.TRUE);
+        brandedTrue.put("post_info", trueInfo);
+        assertThrows(IllegalStateException.class, () ->
+                TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(brandedTrue));
+
+        Map<String, Object> organicTrue = new HashMap<>();
+        Map<String, Object> organicInfo = new HashMap<>();
+        organicInfo.put("is_brand_organic", Boolean.TRUE);
+        organicInfo.put("is_branded_content", Boolean.FALSE);
+        organicTrue.put("post_info", organicInfo);
+        assertThrows(IllegalStateException.class, () ->
+                TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(organicTrue));
+
+        Map<String, Object> rootFlag = new HashMap<>();
+        rootFlag.put("is_branded_content", Boolean.FALSE);
+        Map<String, Object> rootInfo = new HashMap<>();
+        rootInfo.put("is_brand_organic", Boolean.FALSE);
+        rootInfo.put("is_branded_content", Boolean.FALSE);
+        rootFlag.put("post_info", rootInfo);
+        assertThrows(IllegalStateException.class, () ->
+                TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(rootFlag));
     }
 
     @Test
