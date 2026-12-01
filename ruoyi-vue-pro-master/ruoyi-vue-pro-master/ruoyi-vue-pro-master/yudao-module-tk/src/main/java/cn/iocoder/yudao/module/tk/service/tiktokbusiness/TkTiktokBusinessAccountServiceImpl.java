@@ -15,6 +15,7 @@ import javax.annotation.Resource;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.tk.enums.ErrorCodeConstants.TK_TIKTOK_BUSINESS_ACCOUNT_NOT_EXISTS;
+import static cn.iocoder.yudao.module.tk.enums.ErrorCodeConstants.TK_TIKTOK_BUSINESS_ACCOUNT_UNAUTHORIZED;
 
 @Service
 @Validated
@@ -62,4 +63,25 @@ public class TkTiktokBusinessAccountServiceImpl implements TkTiktokBusinessAccou
         account.setFailReason("用户已解绑商务发布授权");
         accountMapper.updateById(account);
     }
+
+
+    @Override
+    public TkTiktokBusinessAccountDO getAccount(Long id) {
+        TkTiktokBusinessAccountDO account = accountMapper.selectById(id);
+        if (account == null) {
+            throw exception(TK_TIKTOK_BUSINESS_ACCOUNT_NOT_EXISTS);
+        }
+        dataScopeService.validateReadable(account.getTenantId(), account.getCompanyId(), null);
+        return account;
+    }
+
+    @Override
+    public TkTiktokBusinessAccountDO getAuthorizedAccount(Long id) {
+        TkTiktokBusinessAccountDO account = getAccount(id);
+        if (!"AUTHORIZED".equals(account.getAuthStatus())) {
+            throw exception(TK_TIKTOK_BUSINESS_ACCOUNT_UNAUTHORIZED);
+        }
+        return account;
+    }
+
 }

@@ -163,7 +163,27 @@ public class TkTiktokBusinessApiClient {
     static final String TOKEN_INFO_URL = "https://business-api.tiktok.com/open_api/v1.3/tt_user/token_info/get/";
     static final String CREATOR_JOIN_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/creator/campaign/join/";
     static final String VIDEO_PUBLISH_URL = "https://business-api.tiktok.com/open_api/v1.3/business/video/publish/";
+    static final String PHOTO_PUBLISH_URL = "https://business-api.tiktok.com/open_api/v1.3/business/photo/publish/";
     static final String PUBLISH_STATUS_URL = "https://business-api.tiktok.com/open_api/v1.3/business/publish/status/";
+    static final String VIDEO_SETTINGS_URL = "https://business-api.tiktok.com/open_api/v1.3/business/video/settings/";
+    static final String HASHTAG_SUGGESTION_URL = "https://business-api.tiktok.com/open_api/v1.3/business/hashtag/suggestion/";
+    static final String PUBLISH_LOCATION_URL = "https://business-api.tiktok.com/open_api/v1.3/business/publish/location/";
+    static final String VIDEO_LIST_URL = "https://business-api.tiktok.com/open_api/v1.3/business/video/list/";
+    static final String COMMENT_LIST_URL = "https://business-api.tiktok.com/open_api/v1.3/business/comment/list/";
+    static final String COMMENT_REPLY_LIST_URL = "https://business-api.tiktok.com/open_api/v1.3/business/comment/reply/list/";
+    static final String COMMENT_CREATE_URL = "https://business-api.tiktok.com/open_api/v1.3/business/comment/create/";
+    static final String COMMENT_REPLY_CREATE_URL = "https://business-api.tiktok.com/open_api/v1.3/business/comment/reply/create/";
+    static final String COMMENT_LIKE_URL = "https://business-api.tiktok.com/open_api/v1.3/business/comment/like/";
+    static final String COMMENT_HIDE_URL = "https://business-api.tiktok.com/open_api/v1.3/business/comment/hide/";
+    static final String COMMENT_DELETE_URL = "https://business-api.tiktok.com/open_api/v1.3/business/comment/delete/";
+    static final String COMMENT_IMAGE_UPLOAD_URL = "https://business-api.tiktok.com/open_api/v1.3/business/comment/image/upload/";
+    static final String DISCOVERY_TRENDING_SEARCH_URL = "https://business-api.tiktok.com/open_api/v1.3/discovery/trending/search/";
+    static final String DISCOVERY_SEARCH_KEYWORD_URL = "https://business-api.tiktok.com/open_api/v1.3/discovery/trending/search/keyword/";
+    static final String POST_AUTHORIZE_SETTING_URL = "https://business-api.tiktok.com/open_api/v1.3/business/post/authorize/setting/";
+    static final String POST_AUTHORIZE_URL = "https://business-api.tiktok.com/open_api/v1.3/business/post/authorize/";
+    static final String POST_AUTHORIZE_STATUS_URL = "https://business-api.tiktok.com/open_api/v1.3/business/post/authorize/status/";
+    static final String POST_AUTHORIZE_DELETE_URL = "https://business-api.tiktok.com/open_api/v1.3/business/post/authorize/delete/";
+    static final String VIDEO_RECOMMEND_URL = "https://business-api.tiktok.com/open_api/v1.3/business/video/recommend/";
     static final String TCM_CAMPAIGN_LINK_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/tcm/campaign/link/";
     static final String TCM_CAMPAIGN_LINK_STATUS_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/tcm/campaign/link/status/";
     static final String CREATOR_VIDEO_LINK_URL = "https://business-api.tiktok.com/open_api/v1.3/tto/creator/campaign/video/link/";
@@ -368,6 +388,188 @@ public class TkTiktokBusinessApiClient {
             }
         }
         return defaultValue;
+    }
+
+    public JsonNode getBusiness(String accessToken, Map<String, String> query) {
+        return getJson(buildQueryUrl(BUSINESS_GET_URL, query), accessToken);
+    }
+
+    public JsonNode publishOrganicVideo(String accessToken, Map<String, Object> body) {
+        TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(body);
+        return postJson(VIDEO_PUBLISH_URL, accessToken, body);
+    }
+
+    public JsonNode publishPhoto(String accessToken, Map<String, Object> body) {
+        TkTiktokBusinessOrganicPublishRules.assertNoBrandedOrInviteFields(body);
+        return postJson(PHOTO_PUBLISH_URL, accessToken, body);
+    }
+
+    public JsonNode getVideoSettings(String accessToken, String openId) {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("business_id", openId);
+        return getJson(buildQueryUrl(VIDEO_SETTINGS_URL, query), accessToken);
+    }
+
+    public JsonNode getHashtagSuggestion(String accessToken, String openId, String keyword, String language) {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("business_id", openId);
+        query.put("keyword", keyword);
+        if (StrUtil.isNotBlank(language)) {
+            query.put("language", language);
+        }
+        return getJson(buildQueryUrl(HASHTAG_SUGGESTION_URL, query), accessToken);
+    }
+
+    public JsonNode getPublishLocations(String accessToken, String openId, String searchQuery) {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("business_id", openId);
+        query.put("search_query", searchQuery);
+        return getJson(buildQueryUrl(PUBLISH_LOCATION_URL, query), accessToken);
+    }
+
+    public JsonNode listVideos(String accessToken, Map<String, String> query) {
+        return getJson(buildQueryUrl(VIDEO_LIST_URL, query), accessToken);
+    }
+
+    public JsonNode listComments(String accessToken, Map<String, String> query) {
+        return getJson(buildQueryUrl(COMMENT_LIST_URL, query), accessToken);
+    }
+
+    public JsonNode listCommentReplies(String accessToken, Map<String, String> query) {
+        return getJson(buildQueryUrl(COMMENT_REPLY_LIST_URL, query), accessToken);
+    }
+
+    public JsonNode createComment(String accessToken, Map<String, Object> body) {
+        return postJson(COMMENT_CREATE_URL, accessToken, body);
+    }
+
+    public JsonNode createCommentReply(String accessToken, Map<String, Object> body) {
+        return postJson(COMMENT_REPLY_CREATE_URL, accessToken, body);
+    }
+
+    public JsonNode likeComment(String accessToken, Map<String, Object> body) {
+        return postJson(COMMENT_LIKE_URL, accessToken, body);
+    }
+
+    public JsonNode hideComment(String accessToken, Map<String, Object> body) {
+        return postJson(COMMENT_HIDE_URL, accessToken, body);
+    }
+
+    public JsonNode deleteComment(String accessToken, Map<String, Object> body) {
+        return postJson(COMMENT_DELETE_URL, accessToken, body);
+    }
+
+    public JsonNode uploadCommentImage(String accessToken, byte[] imageBytes, String filename, String contentType) {
+        return postMultipart(COMMENT_IMAGE_UPLOAD_URL, accessToken, "image_file", imageBytes, filename, contentType);
+    }
+
+    public JsonNode getTrendingSearch(String accessToken, String openId, Boolean personalized) {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("business_id", openId);
+        if (personalized != null) {
+            query.put("is_personalized", Boolean.toString(personalized));
+        }
+        return getJson(buildQueryUrl(DISCOVERY_TRENDING_SEARCH_URL, query), accessToken);
+    }
+
+    public JsonNode getRecommendedSearchKeywords(String accessToken, String openId, String query, Boolean personalized) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("business_id", openId);
+        params.put("query", query);
+        if (personalized != null) {
+            params.put("is_personalized", Boolean.toString(personalized));
+        }
+        return getJson(buildQueryUrl(DISCOVERY_SEARCH_KEYWORD_URL, params), accessToken);
+    }
+
+    public JsonNode updatePostAuthorizeSetting(String accessToken, Map<String, Object> body) {
+        return postJson(POST_AUTHORIZE_SETTING_URL, accessToken, body);
+    }
+
+    public JsonNode createPostAuthorize(String accessToken, Map<String, Object> body) {
+        return postJson(POST_AUTHORIZE_URL, accessToken, body);
+    }
+
+    public JsonNode getPostAuthorizeStatus(String accessToken, String openId, String itemId) {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("business_id", openId);
+        query.put("item_id", itemId);
+        return getJson(buildQueryUrl(POST_AUTHORIZE_STATUS_URL, query), accessToken);
+    }
+
+    public JsonNode deletePostAuthorize(String accessToken, Map<String, Object> body) {
+        return postJson(POST_AUTHORIZE_DELETE_URL, accessToken, body);
+    }
+
+    public JsonNode recommendVideos(String accessToken, Map<String, String> query) {
+        return getJson(buildQueryUrl(VIDEO_RECOMMEND_URL, query), accessToken);
+    }
+
+    static String buildQueryUrl(String base, Map<String, String> query) {
+        if (query == null || query.isEmpty()) {
+            return base;
+        }
+        StringBuilder url = new StringBuilder(base);
+        boolean first = !base.contains("?");
+        for (Map.Entry<String, String> entry : query.entrySet()) {
+            if (StrUtil.isBlank(entry.getKey()) || entry.getValue() == null) {
+                continue;
+            }
+            url.append(first ? "?" : "&");
+            first = false;
+            url.append(encode(entry.getKey())).append("=").append(encode(entry.getValue()));
+        }
+        return url.toString();
+    }
+
+    private JsonNode postMultipart(String url, String accessToken, String fieldName, byte[] fileBytes,
+                                   String filename, String contentType) {
+        if (fileBytes == null || fileBytes.length == 0) {
+            throw new IllegalArgumentException("上传文件不能为空");
+        }
+        String boundary = "----TkBizCenter" + System.currentTimeMillis();
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(TIMEOUT_MS);
+            connection.setReadTimeout(TIMEOUT_MS);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+            if (StrUtil.isNotBlank(accessToken)) {
+                connection.setRequestProperty("Access-Token", accessToken);
+            }
+            String safeName = StrUtil.blankToDefault(filename, "image.jpg");
+            String mime = StrUtil.blankToDefault(contentType, "application/octet-stream");
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            String header = "--" + boundary + "\r\n"
+                    + "Content-Disposition: form-data; name=\"" + fieldName + "\"; filename=\"" + safeName + "\"\r\n"
+                    + "Content-Type: " + mime + "\r\n\r\n";
+            buffer.write(header.getBytes(StandardCharsets.UTF_8));
+            buffer.write(fileBytes);
+            buffer.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+            byte[] body = buffer.toByteArray();
+            connection.setFixedLengthStreamingMode(body.length);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(body);
+            }
+            int status = connection.getResponseCode();
+            InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            String response = read(stream);
+            if (StrUtil.isBlank(response)) {
+                throw new IllegalStateException("TikTok 商务接口无响应，HTTP " + status);
+            }
+            return MAPPER.readTree(response);
+        } catch (IllegalStateException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalStateException("TikTok 商务接口调用失败: " + ex.getMessage(), ex);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
     }
 
     private JsonNode postJson(String url, String accessToken, Map<String, Object> payload) {

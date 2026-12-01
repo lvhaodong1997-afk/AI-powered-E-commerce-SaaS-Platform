@@ -1,0 +1,176 @@
+package cn.iocoder.yudao.module.tk.service.tiktokbusiness;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Business Organic 纯发布（不挂载 TTO）。
+ * 不传 tto_invite_link / is_branded_content / is_brand_organic。
+ * 官方文档：POST /business/video/publish/ 的 post_info 可为 {}；
+ * tto_invite_link 仅在 is_branded_content=true 且达人已加入活动时生效。
+ */
+public final class TkTiktokBusinessOrganicPublishRules {
+
+    public static final int PHOTO_IMAGE_LIMIT = 35;
+
+    private TkTiktokBusinessOrganicPublishRules() {
+    }
+
+    public static String requireVerifiedMediaUrl(String url, String propertyDomain, String ossOrigin) {
+        String rewritten = TkTiktokOneAttachRules.preferPropertyDomain(url, propertyDomain, ossOrigin);
+        return TkTiktokOneAttachRules.requireVerifiedVideoUrl(rewritten, propertyDomain);
+    }
+
+    public static List<String> requireVerifiedMediaUrls(List<String> urls, String propertyDomain, String ossOrigin) {
+        if (urls == null || urls.isEmpty()) {
+            throw new IllegalArgumentException("图文发布需要至少 1 张已验证域名上的图片 URL");
+        }
+        if (urls.size() > PHOTO_IMAGE_LIMIT) {
+            throw new IllegalArgumentException("图文发布最多 35 张图片");
+        }
+        List<String> result = new ArrayList<>();
+        for (String url : urls) {
+            result.add(requireVerifiedMediaUrl(url, propertyDomain, ossOrigin));
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    public static String mergeCaption(String caption, List<String> hashtags) {
+        StringBuilder text = new StringBuilder(StrUtil.blankToDefault(caption, "").trim());
+        if (hashtags != null) {
+            for (String raw : hashtags) {
+                if (StrUtil.isBlank(raw)) {
+                    continue;
+                }
+                String tag = raw.trim();
+                if (tag.startsWith("#")) {
+                    tag = tag.substring(1);
+                }
+                if (StrUtil.isBlank(tag)) {
+                    continue;
+                }
+                String token = "#" + tag;
+                if (text.toString().toLowerCase(Locale.ROOT).contains(token.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                if (text.length() > 0 && !Character.isWhitespace(text.charAt(text.length() - 1))) {
+                    text.append(' ');
+                }
+                text.append(token);
+            }
+        }
+        return text.toString();
+    }
+
+    public static Map<String, Object> videoPublishBody(String openId, String videoUrl, String caption,
+                                                       boolean uploadToDraft, String locationId, String locationName,
+                                                       Boolean disableComment, Boolean disableDuet, Boolean disableStitch,
+                                                       Boolean isAiGenerated, Integer thumbnailOffset,
+                                                       String customThumbnailUrl) {
+        if (StrUtil.hasBlank(openId, videoUrl)) {
+            throw new IllegalArgumentException("商务发布需要 business_id 和已验证 video_url");
+        }
+        Map<String, Object> postInfo = new LinkedHashMap<>();
+        if (StrUtil.isNotBlank(caption)) {
+            postInfo.put("caption", caption);
+        }
+        if (uploadToDraft) {
+            postInfo.put("upload_to_draft", Boolean.TRUE);
+        }
+        putIfHasText(postInfo, "location_id", locationId);
+        putIfHasText(postInfo, "location_name", locationName);
+        putIfNotNull(postInfo, "disable_comment", disableComment);
+        putIfNotNull(postInfo, "disable_duet", disableDuet);
+        putIfNotNull(postInfo, "disable_stitch", disableStitch);
+        putIfNotNull(postInfo, "is_ai_generated", isAiGenerated);
+        if (thumbnailOffset != null && StrUtil.isBlank(customThumbnailUrl)) {
+            postInfo.put("thumbnail_offset", thumbnailOffset);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("business_id", openId);
+        body.put("video_url", videoUrl);
+        if (StrUtil.isNotBlank(customThumbnailUrl)) {
+            body.put("custom_thumbnail_url", customThumbnailUrl);
+        }
+        body.put("post_info", postInfo);
+        assertNoBrandedOrInviteFields(body);
+        return Collections.unmodifiableMap(body);
+    }
+
+    public static Map<String, Object> photoPublishBody(String openId, List<String> photoImages, Integer coverIndex,
+                                                       String title, String caption, boolean draft,
+                                                       String locationId, String locationName, String privacyLevel,
+                                                       Boolean disableComment, Boolean autoAddMusic) {
+        if (StrUtil.isBlank(openId)) {
+            throw new IllegalArgumentException("商务图文发布需要 business_id");
+        }
+        if (photoImages == null || photoImages.isEmpty()) {
+            throw new IllegalArgumentException("商务图文发布需要 photo_images");
+        }
+        Map<String, Object> postInfo = new LinkedHashMap<>();
+        postInfo.put("privacy_level", StrUtil.blankToDefault(privacyLevel, "PUBLIC_TO_EVERYONE").trim());
+        if (StrUtil.isNotBlank(title)) {
+            postInfo.put("title", title.trim());
+        }
+        if (StrUtil.isNotBlank(caption)) {
+            postInfo.put("caption", caption);
+        }
+        if (draft) {
+            postInfo.put("is_draft", Boolean.TRUE);
+        }
+        putIfHasText(postInfo, "location_id", locationId);
+        putIfHasText(postInfo, "location_name", locationName);
+        putIfNotNull(postInfo, "disable_comment", disableComment);
+        putIfNotNull(postInfo, "auto_add_music", autoAddMusic);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("business_id", openId);
+        body.put("photo_images", photoImages);
+        if (coverIndex != null) {
+            body.put("photo_cover_index", coverIndex);
+        }
+        body.put("post_info", postInfo);
+        assertNoBrandedOrInviteFields(body);
+        return Collections.unmodifiableMap(body);
+    }
+
+    public static void assertNoBrandedOrInviteFields(Map<String, Object> body) {
+        if (body == null) {
+            return;
+        }
+        rejectBrandedKeys(body, "请求根对象");
+        Object postInfo = body.get("post_info");
+        if (postInfo instanceof Map) {
+            rejectBrandedKeys((Map<?, ?>) postInfo, "post_info");
+        }
+    }
+
+    private static void rejectBrandedKeys(Map<?, ?> map, String where) {
+        for (Object key : map.keySet()) {
+            String name = String.valueOf(key);
+            if ("tto_invite_link".equals(name) || "is_branded_content".equals(name)
+                    || "is_brand_organic".equals(name)) {
+                throw new IllegalStateException("商务纯发布不得在" + where + "中传 " + name
+                        + "（该字段用于品牌内容 / TTO 挂载，请使用「发布并挂载」）");
+            }
+        }
+    }
+
+    private static void putIfHasText(Map<String, Object> target, String key, String value) {
+        if (StrUtil.isNotBlank(value)) {
+            target.put(key, value.trim());
+        }
+    }
+
+    private static void putIfNotNull(Map<String, Object> target, String key, Object value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+}

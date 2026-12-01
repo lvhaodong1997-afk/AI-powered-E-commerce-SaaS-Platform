@@ -9,4 +9,8 @@ public interface TkTiktokBusinessAccountService {
     PageResult<TkTiktokBusinessAccountDO> getAccountPage(TkTiktokBusinessAccountPageReqVO reqVO);
 
     void unbindAccount(Long id);
+
+    TkTiktokBusinessAccountDO getAccount(Long id);
+
+    TkTiktokBusinessAccountDO getAuthorizedAccount(Long id);
 }

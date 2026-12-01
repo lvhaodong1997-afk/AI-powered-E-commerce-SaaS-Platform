@@ -67,5 +67,11 @@ public interface ErrorCodeConstants {
     ErrorCode TK_TIKTOK_TTO_TCM_CONFIG_MISSING = new ErrorCode(1_060_000_059, "TikTok 品牌 TCM 配置缺失：{}");
     ErrorCode TK_TIKTOK_ONE_ATTACH_NOT_EXISTS = new ErrorCode(1_060_000_060, "发布并挂载任务不存在");
     ErrorCode TK_TIKTOK_ONE_ATTACH_RATE_LIMITED = new ErrorCode(1_060_000_061, "发布并挂载超过频率限制（每个商务账号每分钟 6 次、每天 15 次）");
+    ErrorCode TK_TIKTOK_BUSINESS_ACCOUNT_UNAUTHORIZED = new ErrorCode(1_060_000_062, "TikTok 商务发布账号未授权或 Token 不可用");
+    ErrorCode TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID = new ErrorCode(1_060_000_063, "媒体地址必须位于已验证前缀 https://tkpublish.fnn.net.cn/ 下：{}");
+    ErrorCode TK_TIKTOK_BUSINESS_CENTER_API_FAILED = new ErrorCode(1_060_000_064, "TikTok 商务接口调用失败：{}");
+    ErrorCode TK_TIKTOK_BUSINESS_PUBLISH_NOT_EXISTS = new ErrorCode(1_060_000_065, "商务发布任务不存在");
+    ErrorCode TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID = new ErrorCode(1_060_000_066, "{}");
+
 
 }
