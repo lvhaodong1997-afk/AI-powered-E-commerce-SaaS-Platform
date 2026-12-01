@@ -31,11 +31,15 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="授权状态" width="110" prop="authStatus" />
-            <el-table-column label="Token" width="120" prop="tokenStatus" />
+            <el-table-column label="授权状态" width="110">
+              <template #default="{ row }">{{ formatAuthStatus(row.authStatus) }}</template>
+            </el-table-column>
+            <el-table-column label="Token 状态" width="120">
+              <template #default="{ row }">{{ formatTokenStatus(row.tokenStatus) }}</template>
+            </el-table-column>
             <el-table-column label="权限范围" min-width="220">
               <template #default="{ row }">
-                <div class="scope-wrap">{{ row.scopes || '—' }}</div>
+                <div class="scope-wrap">{{ formatScopes(row.scopes) }}</div>
               </template>
             </el-table-column>
             <el-table-column label="Access Token 到期" width="170">
@@ -54,40 +58,85 @@
           <el-row :gutter="16" class="mt-16px" v-if="profile">
             <el-col :span="12">
               <el-card shadow="never">
-                <template #header>账号资料（GET /business/get/）</template>
-                <el-descriptions :column="1" border size="small">
-                  <el-descriptions-item v-for="item in profileRows" :key="item[0]" :label="item[0]">{{ item[1] }}</el-descriptions-item>
+                <template #header>账号资料</template>
+                <p v-if="profileView.error" class="official-error">{{ profileView.error }}</p>
+                <div v-if="profileView.avatar" class="profile-hero">
+                  <el-avatar :src="profileView.avatar" :size="56" />
+                </div>
+                <el-descriptions v-if="profileView.rows.length" :column="1" border size="small">
+                  <el-descriptions-item v-for="item in profileView.rows" :key="item.label" :label="item.label">
+                    <a v-if="item.href" :href="item.href" target="_blank" rel="noopener">{{ item.text }}</a>
+                    <span v-else>{{ item.text }}</span>
+                  </el-descriptions-item>
                 </el-descriptions>
+                <el-table v-if="profileView.series.columns.length" :data="profileView.series.rows" size="small" class="mt-12px" stripe>
+                  <el-table-column v-for="col in profileView.series.columns" :key="col.key" :prop="col.key" :label="col.label" min-width="110" />
+                </el-table>
+                <el-collapse v-if="profileView.others.length" class="mt-12px">
+                  <el-collapse-item title="其他信息">
+                    <el-descriptions :column="1" border size="small">
+                      <el-descriptions-item v-for="item in profileView.others" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+                    </el-descriptions>
+                  </el-collapse-item>
+                </el-collapse>
               </el-card>
             </el-col>
             <el-col :span="12">
               <el-card shadow="never">
                 <template #header>
                   <div class="card-head">
-                    <span>账号洞察（仅展示官方返回字段）</span>
+                    <span>账号洞察</span>
                     <div>
                       <el-date-picker v-model="insightRange" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始" end-placeholder="结束" size="small" class="!w-240px" />
                       <el-button size="small" class="ml-8px" :disabled="!accountId" @click="loadInsights">查询</el-button>
                     </div>
                   </div>
                 </template>
-                <el-descriptions v-if="insightRows.length" :column="1" border size="small">
-                  <el-descriptions-item v-for="item in insightRows" :key="item[0]" :label="item[0]">
-                    <pre class="json-value">{{ item[1] }}</pre>
+                <p v-if="insightView.error" class="official-error">{{ insightView.error }}</p>
+                <div v-if="insightView.metrics.length" class="metric-grid">
+                  <div v-for="item in insightView.metrics" :key="item.label" class="metric-card">
+                    <div class="metric-label">{{ item.label }}</div>
+                    <div class="metric-value">{{ item.text }}</div>
+                  </div>
+                </div>
+                <el-table v-if="insightView.series.columns.length" :data="insightView.series.rows" size="small" class="mt-12px" stripe>
+                  <el-table-column v-for="col in insightView.series.columns" :key="col.key" :prop="col.key" :label="col.label" min-width="110" />
+                </el-table>
+                <el-descriptions v-if="insightView.rows.length" :column="1" border size="small" class="mt-12px">
+                  <el-descriptions-item v-for="item in insightView.rows" :key="item.label" :label="item.label">
+                    <a v-if="item.href" :href="item.href" target="_blank" rel="noopener">{{ item.text }}</a>
+                    <span v-else>{{ item.text }}</span>
                   </el-descriptions-item>
                 </el-descriptions>
-                <el-empty v-else description="选择账号后查询洞察。官方默认日期为最近 7 天（不含当天），最长回溯 60 天。" />
+                <el-collapse v-if="insightView.others.length" class="mt-12px">
+                  <el-collapse-item title="其他信息">
+                    <el-descriptions :column="1" border size="small">
+                      <el-descriptions-item v-for="item in insightView.others" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+                    </el-descriptions>
+                  </el-collapse-item>
+                </el-collapse>
+                <el-empty v-if="!insightView.error && !insightView.metrics.length && !insightView.rows.length && !insightView.series.columns.length" description="选择账号后查询洞察。官方默认日期为最近 7 天（不含当天），最长回溯 60 天。只展示官方实际返回的字段，不编造指标。" />
               </el-card>
             </el-col>
           </el-row>
           <el-card v-if="tokenInfo" shadow="never" class="mt-16px">
-            <template #header>Token 权限范围（GET /tt_user/token_info/get/）</template>
-            <pre class="json-block">{{ pretty(tokenInfo) }}</pre>
+            <template #header>Token 权限范围</template>
+            <p v-if="tokenView.error" class="official-error">{{ tokenView.error }}</p>
+            <el-descriptions v-if="tokenView.rows.length" :column="1" border size="small">
+              <el-descriptions-item v-for="item in tokenView.rows" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+            </el-descriptions>
+            <el-collapse v-if="tokenView.others.length" class="mt-12px">
+              <el-collapse-item title="其他信息">
+                <el-descriptions :column="1" border size="small">
+                  <el-descriptions-item v-for="item in tokenView.others" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+                </el-descriptions>
+              </el-collapse-item>
+            </el-collapse>
           </el-card>
         </el-tab-pane>
 
         <el-tab-pane label="发布" name="publish">
-          <el-alert type="info" :closable="false" class="mb-12px" title="此块是商务 Organic 纯发布，不依赖品牌 TCM，也不会传 tto_invite_link 或 is_branded_content。视频/图片 URL 必须在已验证前缀 https://tkpublish.fnn.net.cn/ 下。发到草稿箱需要 video.upload 权限；直接发布需要 video.publish。" />
+          <el-alert type="info" :closable="false" class="mb-12px" title="此块是商务 Organic 纯发布，不依赖品牌 TCM，也不会把内容标为付费合作或宣传内容，更不会传活动邀请链接。视频/图片地址必须在已验证前缀 https://tkpublish.fnn.net.cn/ 下。发到草稿箱需要「上传到草稿」权限；直接发布需要「直接发布」权限。" />
           <el-form :model="publishForm" label-width="120px" class="publish-form">
             <el-form-item label="作品类型">
               <el-radio-group v-model="publishForm.mediaType">
@@ -114,7 +163,7 @@
               </el-upload>
               <div v-if="publishForm.videoUrl" class="muted mt-6px">{{ publishForm.videoUrl }}</div>
             </el-form-item>
-            <el-form-item v-if="publishForm.mediaType === 'VIDEO' && videoSource === 'url'" label="video_url">
+            <el-form-item v-if="publishForm.mediaType === 'VIDEO' && videoSource === 'url'" label="已验证视频地址">
               <el-input v-model="publishForm.videoUrl" placeholder="https://tkpublish.fnn.net.cn/..." />
             </el-form-item>
             <el-form-item v-if="publishForm.mediaType === 'PHOTO'" label="图文图片">
@@ -157,7 +206,20 @@
               <el-button @click="loadSettings" :disabled="!accountId">查看隐私设置</el-button>
             </el-form-item>
           </el-form>
-          <pre v-if="settingsJson" class="json-block">{{ settingsJson }}</pre>
+          <el-card v-if="videoSettings" shadow="never" class="mt-12px">
+            <template #header>隐私与互动设置</template>
+            <p v-if="settingsView.error" class="official-error">{{ settingsView.error }}</p>
+            <el-descriptions v-if="settingsView.rows.length" :column="1" border size="small">
+              <el-descriptions-item v-for="item in settingsView.rows" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+            </el-descriptions>
+            <el-collapse v-if="settingsView.others.length" class="mt-12px">
+              <el-collapse-item title="其他信息">
+                <el-descriptions :column="1" border size="small">
+                  <el-descriptions-item v-for="item in settingsView.others" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+                </el-descriptions>
+              </el-collapse-item>
+            </el-collapse>
+          </el-card>
           <h3 class="section-title">发布记录</h3>
           <el-table :data="publishRecords" v-loading="recordLoading" stripe>
             <el-table-column label="时间" width="170">
@@ -167,8 +229,10 @@
             <el-table-column label="草稿" width="70">
               <template #default="{ row }">{{ row.draftFlag ? '是' : '否' }}</template>
             </el-table-column>
-            <el-table-column label="share_id / publish_id" min-width="180" prop="shareId" />
-            <el-table-column label="状态" width="140" prop="officialStatus" />
+            <el-table-column label="发布任务 ID" min-width="180" prop="shareId" />
+            <el-table-column label="状态" width="140">
+              <template #default="{ row }">{{ formatOfficialStatus(row.officialStatus) }}</template>
+            </el-table-column>
             <el-table-column label="官方信息" min-width="180" prop="officialMessage" />
             <el-table-column label="操作" width="120">
               <template #default="{ row }">
@@ -181,7 +245,7 @@
         <el-tab-pane label="作品与数据" name="videos">
           <div class="toolbar">
             <el-button type="primary" :disabled="!accountId" @click="loadVideos">拉取作品列表</el-button>
-            <span class="muted">对接 GET /business/video/list/，只展示官方返回的播放/点赞/评论/分享等字段，不编造指标。</span>
+            <span class="muted">只展示官方返回的播放、点赞、评论、分享等字段，不编造指标。</span>
           </div>
           <el-table :data="videos" v-loading="videoLoading" stripe>
             <el-table-column label="封面" width="90">
@@ -189,7 +253,7 @@
                 <el-image v-if="row.thumbnail_url" :src="row.thumbnail_url" style="width:56px;height:72px" fit="cover" />
               </template>
             </el-table-column>
-            <el-table-column label="item_id" width="180" prop="item_id" />
+            <el-table-column label="作品 ID" width="180" prop="item_id" />
             <el-table-column label="文案" min-width="180" prop="caption" show-overflow-tooltip />
             <el-table-column label="播放" width="90" prop="video_views" />
             <el-table-column label="点赞" width="80" prop="likes" />
@@ -211,7 +275,7 @@
 
         <el-tab-pane label="评论" name="comments">
           <div class="toolbar">
-            <el-input v-model="commentVideoId" placeholder="video_id / item_id" class="!w-280px" />
+            <el-input v-model="commentVideoId" placeholder="作品 ID" class="!w-280px" />
             <el-button type="primary" :disabled="!accountId || !commentVideoId" @click="loadComments">加载评论</el-button>
           </div>
           <el-form inline class="mb-12px">
@@ -222,17 +286,19 @@
               <el-upload :show-file-list="false" :http-request="uploadCommentImage" accept="image/jpeg,image/png,image/webp">
                 <el-button :disabled="!accountId">上传官方评论图</el-button>
               </el-upload>
-              <span v-if="commentImage?.image_uri" class="muted ml-8px">已选 image_uri</span>
+              <span v-if="commentImage?.image_uri" class="muted ml-8px">已上传评论图片</span>
             </el-form-item>
             <el-form-item>
               <el-button type="primary" :disabled="!accountId || !commentVideoId" @click="submitComment" v-hasPermi="['tk:business-publish-center:create']">发送</el-button>
             </el-form-item>
           </el-form>
           <el-table :data="comments" v-loading="commentLoading" stripe>
-            <el-table-column label="comment_id" width="180" prop="comment_id" />
+            <el-table-column label="评论 ID" width="180" prop="comment_id" />
             <el-table-column label="内容" min-width="200" prop="text" show-overflow-tooltip />
             <el-table-column label="点赞" width="80" prop="likes" />
-            <el-table-column label="状态" width="100" prop="status" />
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }">{{ formatCommentStatus(row.status) }}</template>
+            </el-table-column>
             <el-table-column label="操作" width="420">
               <template #default="{ row }">
                 <el-button link type="primary" @click="loadCommentReplies(row)" >查看回复</el-button>
@@ -250,20 +316,20 @@
           <div class="toolbar">
             <el-checkbox v-model="personalized">针对该账号个性化</el-checkbox>
             <el-button type="primary" :disabled="!accountId" @click="loadTrending">热搜词</el-button>
-            <el-input v-model="discoverQuery" placeholder="搜索词（官方参数 query）" class="!w-240px ml-8px" />
+            <el-input v-model="discoverQuery" placeholder="搜索词" class="!w-240px ml-8px" />
             <el-button :disabled="!accountId || !discoverQuery" @click="loadRecommendKeywords">推荐搜索词</el-button>
           </div>
           <el-row :gutter="16">
             <el-col :span="12">
               <el-card shadow="never">
-                <template #header>热搜词（/discovery/trending/search/）</template>
+                <template #header>热搜词</template>
                 <el-tag v-for="word in trendingWords" :key="word" class="mr-8px mb-8px" @click="discoverQuery = word">{{ word }}</el-tag>
                 <el-empty v-if="!trendingWords.length" description="选择商务账号后查询" />
               </el-card>
             </el-col>
             <el-col :span="12">
               <el-card shadow="never">
-                <template #header>推荐搜索词（/discovery/trending/search/keyword/）</template>
+                <template #header>推荐搜索词</template>
                 <el-tag v-for="word in recommendWords" :key="word" class="mr-8px mb-8px">{{ word }}</el-tag>
                 <el-empty v-if="!recommendWords.length" description="输入搜索词后查询" />
               </el-card>
@@ -274,8 +340,8 @@
         <el-tab-pane label="Spark 授权" name="spark">
           <el-alert type="warning" :closable="false" class="mb-12px" title="只做已发布自然视频的广告授权（授权开关、授权码、状态、删除和推荐素材），不接入广告投放后台，也不安装 Marketing API 插件。" />
           <el-form inline>
-            <el-form-item label="item_id">
-              <el-input v-model="sparkItemId" placeholder="作品 item_id" class="!w-240px" />
+            <el-form-item label="作品 ID">
+              <el-input v-model="sparkItemId" placeholder="作品 ID" class="!w-240px" />
             </el-form-item>
             <el-form-item label="授权天数">
               <el-select v-model="sparkDays" class="!w-120px">
@@ -294,9 +360,22 @@
             </el-form-item>
           </el-form>
           <el-button class="mb-12px" :disabled="!accountId" @click="loadSparkRecommend">查看推荐素材</el-button>
-          <pre v-if="sparkResult" class="json-block">{{ sparkResult }}</pre>
+          <el-card v-if="sparkResult" shadow="never" class="mb-12px">
+            <template #header>Spark 授权结果</template>
+            <p v-if="sparkView.error" class="official-error">{{ sparkView.error }}</p>
+            <el-descriptions v-if="sparkView.rows.length" :column="1" border size="small">
+              <el-descriptions-item v-for="item in sparkView.rows" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+            </el-descriptions>
+            <el-collapse v-if="sparkView.others.length" class="mt-12px">
+              <el-collapse-item title="其他信息">
+                <el-descriptions :column="1" border size="small">
+                  <el-descriptions-item v-for="item in sparkView.others" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+                </el-descriptions>
+              </el-collapse-item>
+            </el-collapse>
+          </el-card>
           <el-table v-if="sparkRecommend.length" :data="sparkRecommend" stripe>
-            <el-table-column v-for="key in sparkRecommendKeys" :key="key" :label="key" :prop="key" min-width="120" show-overflow-tooltip />
+            <el-table-column v-for="key in sparkRecommendKeys" :key="key" :label="fieldLabel(key)" :prop="key" min-width="120" show-overflow-tooltip />
           </el-table>
         </el-tab-pane>
 
@@ -304,15 +383,15 @@
           <el-alert :type="ttoReady ? 'success' : 'warning'" :closable="false" class="mb-12px">
             <div>{{ ttoHint }}</div>
           </el-alert>
-          <p class="muted">达人加入活动、把已有视频挂到活动，走官方 /tto/creator/campaign/join/ 与 /tto/creator/campaign/video/link/。带 TTO 邀请链接的「发布并挂载」仍保留在「视频发布中心」，本页不删除该入口。</p>
+          <p class="muted">达人加入活动、把已有视频挂到活动，使用官方商务接口完成。带邀请链接的「发布并挂载」仍保留在「视频发布中心」，本页不删除该入口。</p>
           <el-form label-width="130px" class="mt-12px">
             <el-form-item label="官方邀请链接">
-              <el-input v-model="inviteLink" placeholder="粘贴官方 tto_invite_link" />
+              <el-input v-model="inviteLink" placeholder="粘贴官方邀请链接" />
             </el-form-item>
             <el-form-item>
               <el-button type="primary" :disabled="!accountId || !inviteLink" @click="joinCampaign" v-hasPermi="['tk:business-publish-center:create']">达人加入活动</el-button>
             </el-form-item>
-            <el-form-item label="video_id">
+            <el-form-item label="视频 ID">
               <el-input v-model="ttoVideoId" placeholder="要挂到活动的已发布视频 ID" class="!w-320px" />
               <el-button class="ml-8px" type="primary" :disabled="!accountId || !inviteLink || !ttoVideoId" @click="linkVideo" v-hasPermi="['tk:business-publish-center:create']">把视频挂到活动</el-button>
             </el-form-item>
@@ -320,7 +399,20 @@
               <el-button type="warning" @click="goAttachPublish">前往「视频发布中心」发布并挂载</el-button>
             </el-form-item>
           </el-form>
-          <pre v-if="ttoResult" class="json-block">{{ ttoResult }}</pre>
+          <el-card v-if="ttoResult" shadow="never" class="mt-12px">
+            <template #header>TikTok One 结果</template>
+            <p v-if="ttoView.error" class="official-error">{{ ttoView.error }}</p>
+            <el-descriptions v-if="ttoView.rows.length" :column="1" border size="small">
+              <el-descriptions-item v-for="item in ttoView.rows" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+            </el-descriptions>
+            <el-collapse v-if="ttoView.others.length" class="mt-12px">
+              <el-collapse-item title="其他信息">
+                <el-descriptions :column="1" border size="small">
+                  <el-descriptions-item v-for="item in ttoView.others" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
+                </el-descriptions>
+              </el-collapse-item>
+            </el-collapse>
+          </el-card>
         </el-tab-pane>
       </el-tabs>
     </ContentWrap>
@@ -376,7 +468,7 @@ const hashtagOptions = ref<string[]>([])
 const locationKeyword = ref('')
 const locationOptions = ref<Array<{ id: string; name: string }>>([])
 const selectedLocation = ref<any>()
-const settingsJson = ref('')
+const videoSettings = ref<any>()
 const publishRecords = ref<TkBusinessCenterPublishVO[]>([])
 const recordLoading = ref(false)
 
@@ -396,14 +488,14 @@ const recommendWords = ref<string[]>([])
 
 const sparkItemId = ref('')
 const sparkDays = ref(30)
-const sparkResult = ref('')
+const sparkResult = ref<any>()
 const sparkRecommend = ref<any[]>([])
 const sparkRecommendKeys = ref<string[]>([])
 
 const ttoInfo = ref<TkBusinessCenterTtoPrerequisiteVO>()
 const inviteLink = ref('')
 const ttoVideoId = ref('')
-const ttoResult = ref('')
+const ttoResult = ref<any>()
 
 const ttoReady = computed(() => !!ttoInfo.value?.officialInviteReady)
 const ttoHint = computed(() => {
@@ -411,8 +503,346 @@ const ttoHint = computed(() => {
   return [ttoInfo.value.blockedReason, ttoInfo.value.hint].filter(Boolean).join(' ')
 })
 
-const profileRows = computed(() => flattenOfficial(profile.value))
-const insightRows = computed(() => flattenOfficial(insights.value))
+
+const profileView = computed(() => presentOfficial(profile.value, { preferMetrics: false }))
+const insightView = computed(() => presentOfficial(insights.value, { preferMetrics: true }))
+const tokenView = computed(() => presentOfficial(tokenInfo.value, { preferMetrics: false }))
+const settingsView = computed(() => presentOfficial(videoSettings.value, { preferMetrics: false, settings: true }))
+const sparkView = computed(() => presentOfficial(sparkResult.value, { preferMetrics: false }))
+const ttoView = computed(() => presentOfficial(ttoResult.value, { preferMetrics: false }))
+
+const ENVELOPE_KEYS = new Set(['code', 'message', 'request_id', 'requestId', 'log_id', 'logid', 'X-Tt-Logid'])
+const DATE_KEYS = new Set(['date', 'day', 'stat_time', 'stat_date', 'dt'])
+
+const FIELD_LABELS: Record<string, string> = {
+  display_name: '显示名称',
+  username: '用户名',
+  profile_image: '头像',
+  profile_deep_link: '主页链接',
+  bio_description: '简介',
+  is_verified: '认证状态',
+  is_business_account: '是否企业账号',
+  has_advanced_access: '是否高级权限',
+  following_count: '关注',
+  followers_count: '粉丝',
+  total_likes: '获赞',
+  videos_count: '作品数',
+  video_views: '播放',
+  unique_video_views: '独立播放',
+  profile_views: '主页访问',
+  likes: '点赞',
+  comments: '评论',
+  shares: '分享',
+  favorites: '收藏',
+  reach: '覆盖人数',
+  phone_number_clicks: '电话点击',
+  lead_submissions: '线索提交',
+  app_download_clicks: '应用下载点击',
+  bio_link_clicks: '简介链接点击',
+  email_clicks: '邮箱点击',
+  address_clicks: '地址点击',
+  daily_total_followers: '每日粉丝变化',
+  daily_new_followers: '每日新增粉丝',
+  daily_lost_followers: '每日流失粉丝',
+  audience_activity: '每小时粉丝活跃',
+  engaged_audience: '每日互动人数',
+  audience_ages: '粉丝年龄分布',
+  audience_genders: '粉丝性别分布',
+  audience_countries: '粉丝国家/地区分布',
+  audience_cities: '粉丝城市分布',
+  comment_disabled: '评论',
+  duet_disabled: '合拍（Duet）',
+  stitch_disabled: '拼接（Stitch）',
+  privacy_level_options: '可见范围',
+  privacy_level: '可见范围',
+  max_video_post_duration_sec: '最长视频时长（秒）',
+  scope: '权限范围',
+  scopes: '权限范围',
+  granted_scopes: '已授权范围',
+  expire_at: '到期时间',
+  expires_in: '有效期（秒）',
+  expires_at: '到期时间',
+  expire_in: '有效期（秒）',
+  expire_time: '到期时间',
+  expiration: '到期时间',
+  auth_code: '授权码',
+  auth_code_expire_time: '授权码到期时间',
+  authorization_days: '授权天数',
+  status: '状态',
+  item_id: '作品 ID',
+  video_id: '作品 ID',
+  share_id: '发布任务 ID',
+  publish_id: '发布任务 ID',
+  media_type: '作品类型',
+  caption: '文案',
+  create_time: '创建时间',
+  video_duration: '时长（秒）',
+  thumbnail_url: '封面',
+  share_url: '分享链接',
+  embed_url: '嵌入链接',
+  app_id: '应用 ID',
+  client_id: '应用 ID',
+  open_id: '账号标识',
+  business_id: '商务账号 ID',
+  display_timezone: '时区'
+}
+
+const AUTH_STATUS_LABELS: Record<string, string> = {
+  AUTHORIZED: '已授权',
+  UNAUTHORIZED: '未授权',
+  REVOKED: '已解除',
+  EXPIRED: '已过期'
+}
+
+const TOKEN_STATUS_LABELS: Record<string, string> = {
+  VALID: '有效',
+  EXPIRED: '已过期',
+  INVALID: '无效',
+  AUTO_REFRESH: '即将自动刷新'
+}
+
+const PRIVACY_LABELS: Record<string, string> = {
+  PUBLIC_TO_EVERYONE: '所有人',
+  MUTUAL_FOLLOW_FRIENDS: '互关好友',
+  FOLLOWER_OF_CREATOR: '仅粉丝',
+  SELF_ONLY: '仅自己'
+}
+
+const SCOPE_LABELS: Record<string, string> = {
+  'user.info.basic': '基本资料',
+  'video.list': '作品列表',
+  'video.publish': '直接发布',
+  'video.upload': '上传到草稿',
+  'biz.spark.auth': 'Spark 授权',
+  'comment.list': '评论列表',
+  'comment.manage': '管理评论'
+}
+
+const COMMENT_STATUS_LABELS: Record<string, string> = {
+  PUBLIC: '公开',
+  HIDDEN: '已隐藏',
+  DELETED: '已删除',
+  VISIBLE: '可见'
+}
+
+const OFFICIAL_STATUS_LABELS: Record<string, string> = {
+  SUBMITTED: '已提交',
+  PROCESSING: '处理中',
+  PUBLISHING: '发布中',
+  SUCCESS: '成功',
+  PUBLISHED: '已发布',
+  FAILED: '失败',
+  FAIL: '失败',
+  ERROR: '失败'
+}
+
+function fieldLabel(key: string) {
+  return FIELD_LABELS[key] || key
+}
+
+function formatAuthStatus(value?: string) {
+  if (!value) return '—'
+  return AUTH_STATUS_LABELS[value] || value
+}
+
+function formatTokenStatus(value?: string) {
+  if (!value) return '—'
+  return TOKEN_STATUS_LABELS[value] || value
+}
+
+function formatCommentStatus(value?: string) {
+  if (!value) return '—'
+  return COMMENT_STATUS_LABELS[String(value).toUpperCase()] || value
+}
+
+function formatOfficialStatus(value?: string) {
+  if (!value) return '—'
+  return OFFICIAL_STATUS_LABELS[String(value).toUpperCase()] || value
+}
+
+function formatPrivacy(value: any) {
+  if (Array.isArray(value)) {
+    return value.map((item) => PRIVACY_LABELS[String(item)] || String(item)).join('、')
+  }
+  return PRIVACY_LABELS[String(value)] || String(value ?? '—')
+}
+
+function splitScopes(raw: any): string[] {
+  if (Array.isArray(raw)) return raw.map((item) => String(item)).filter(Boolean)
+  if (raw == null || raw === '') return []
+  const text = String(raw).trim()
+  if (text.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(text)
+      if (Array.isArray(parsed)) return parsed.map((item) => String(item)).filter(Boolean)
+    } catch {
+      /* fall through */
+    }
+  }
+  return text.split(/[,\s]+/).map((item) => item.trim()).filter(Boolean)
+}
+
+function formatScopes(raw: any) {
+  const scopes = splitScopes(raw)
+  if (!scopes.length) return '—'
+  return scopes.map((scope) => SCOPE_LABELS[scope] || scope).join('、')
+}
+
+function officialPayloadData(payload: any) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload
+  if (payload.data !== undefined && payload.data !== null) return payload.data
+  return payload
+}
+
+function officialError(payload: any) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return ''
+  const code = payload.code
+  if (code === undefined || code === null || code === 0 || code === '0' || String(code).toUpperCase() === 'OK') {
+    return ''
+  }
+  const msg = payload.message || payload.msg
+  return msg ? String(msg) : `官方返回错误（code=${code}）`
+}
+
+function dateOf(item: any): string | null {
+  if (!item || typeof item !== 'object') return null
+  for (const key of DATE_KEYS) {
+    if (item[key] != null && item[key] !== '') return String(item[key])
+  }
+  return null
+}
+
+function isDailySeries(value: any) {
+  return Array.isArray(value) && value.length > 0 && value.every((item) => item && typeof item === 'object' && !Array.isArray(item) && dateOf(item))
+}
+
+function seriesColumns(value: any[]) {
+  const keys: string[] = []
+  for (const item of value) {
+    for (const key of Object.keys(item)) {
+      if (DATE_KEYS.has(key) || keys.includes(key)) continue
+      keys.push(key)
+    }
+  }
+  return keys
+}
+
+function formatScalar(key: string, value: any): { text: string; href?: string } {
+  if (value == null || value === '') return { text: '—' }
+  if (key === 'is_verified') return { text: value === true || value === 'true' ? '已认证' : '未认证' }
+  if (key === 'comment_disabled' || key === 'duet_disabled' || key === 'stitch_disabled') {
+    return { text: value === true || value === 'true' ? '已关闭' : '允许' }
+  }
+  if (typeof value === 'boolean' || value === 'true' || value === 'false') {
+    return { text: value === true || value === 'true' ? '是' : '否' }
+  }
+  if (key === 'privacy_level' || key === 'privacy_level_options') return { text: formatPrivacy(value) }
+  if (key === 'scope' || key === 'scopes' || key === 'granted_scopes') return { text: formatScopes(value) }
+  if (key === 'username') return { text: String(value).startsWith('@') ? String(value) : '@' + value }
+  if (key === 'media_type') return { text: String(value).toUpperCase() === 'PHOTO' ? '图文' : String(value).toUpperCase() === 'VIDEO' ? '视频' : String(value) }
+  if (key === 'status') return { text: formatCommentStatus(String(value)) }
+  if (typeof value === 'string' && /^(https?:)\/\//.test(value)) return { text: value, href: value }
+  if (Array.isArray(value)) return { text: value.map((item) => (item == null ? '' : String(item))).filter(Boolean).join('、') || '—' }
+  return { text: String(value) }
+}
+
+function compactUnknown(value: any): string {
+  if (value == null || value === '') return '—'
+  if (typeof value !== 'object') return String(value)
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (item && typeof item === 'object' ? Object.values(item).filter((v) => v != null && v !== '').join(' / ') : String(item ?? '')))
+      .filter(Boolean)
+      .join('；') || '—'
+  }
+  return Object.entries(value)
+    .filter(([key]) => !ENVELOPE_KEYS.has(key))
+    .map(([key, val]) => `${fieldLabel(key)}：${val == null ? '—' : typeof val === 'object' ? compactUnknown(val) : String(val)}`)
+    .join('；') || '—'
+}
+
+type OfficialRow = { label: string; text: string; href?: string }
+type OfficialView = {
+  error: string
+  avatar?: string
+  rows: OfficialRow[]
+  metrics: OfficialRow[]
+  series: { columns: Array<{ key: string; label: string }>; rows: any[] }
+  others: OfficialRow[]
+}
+
+function presentOfficial(payload: any, options: { preferMetrics?: boolean; settings?: boolean } = {}): OfficialView {
+  const empty: OfficialView = { error: '', rows: [], metrics: [], series: { columns: [], rows: [] }, others: [] }
+  if (!payload) return empty
+  const error = officialError(payload)
+  const raw = officialPayloadData(payload)
+  if (raw == null || raw === '') return { ...empty, error }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...empty, error, others: raw ? [{ label: '结果', text: compactUnknown(raw) }] : [] }
+  }
+  const data = { ...raw }
+  const view: OfficialView = { error, rows: [], metrics: [], series: { columns: [], rows: [] }, others: [] }
+  if (typeof data.profile_image === 'string' && data.profile_image) {
+    view.avatar = data.profile_image
+  }
+
+  const byDate = new Map<string, any>()
+  const seriesKeys: string[] = []
+  const knownOrder = Object.keys(FIELD_LABELS)
+  const keys = [...new Set([...knownOrder.filter((key) => key in data), ...Object.keys(data)])]
+
+  for (const key of keys) {
+    if (ENVELOPE_KEYS.has(key) || key === 'profile_image') continue
+    const value = data[key]
+    if (value == null || value === '') continue
+    if (isDailySeries(value)) {
+      const itemKeys = seriesColumns(value)
+      const metricKey = itemKeys.length === 1 ? itemKeys[0] : null
+      for (const item of value) {
+        const date = dateOf(item)!
+        const row = byDate.get(date) || { date }
+        if (metricKey) {
+          const col = FIELD_LABELS[key] ? key : metricKey
+          if (!seriesKeys.includes(col)) seriesKeys.push(col)
+          row[col] = item[metricKey]
+        } else {
+          for (const itemKey of itemKeys) {
+            if (!seriesKeys.includes(itemKey)) seriesKeys.push(itemKey)
+            row[itemKey] = item[itemKey]
+          }
+        }
+        byDate.set(date, row)
+      }
+      continue
+    }
+    if (typeof value === 'object') {
+      view.others.push({ label: fieldLabel(key), text: compactUnknown(value) })
+      continue
+    }
+    const formatted = formatScalar(key, value)
+    const row = { label: fieldLabel(key), ...formatted }
+    const numeric = typeof value === 'number' || (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value))
+    if (options.preferMetrics && numeric && !String(key).endsWith('_id') && key !== 'username') {
+      view.metrics.push(row)
+    } else {
+      view.rows.push(row)
+    }
+  }
+
+  if (byDate.size) {
+    view.series.columns = [{ key: 'date', label: '日期' }, ...seriesKeys.map((key) => ({ key, label: fieldLabel(key) }))]
+    view.series.rows = [...byDate.entries()]
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+      .map(([, row]) => {
+        const next: any = { ...row }
+        for (const col of view.series.columns) {
+          if (next[col.key] == null || next[col.key] === '') next[col.key] = '—'
+        }
+        return next
+      })
+  }
+  return view
+}
 
 function accountLabel(item: TkTiktokBusinessAccountVO) {
   const name = item.displayName || '未命名'
@@ -432,18 +862,6 @@ function pretty(value: any) {
   }
 }
 
-function flattenOfficial(payload: any): Array<[string, string]> {
-  if (!payload) return []
-  const data = payload.data ?? payload
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return data ? [['data', pretty(data)]] : []
-  }
-  return Object.entries(data).map(([key, val]) => [
-    key,
-    typeof val === 'object' ? pretty(val) : String(val ?? '')
-  ])
-}
-
 function officialList(payload: any, keys: string[]): any[] {
   const data = payload?.data ?? payload
   if (!data) return []
@@ -457,11 +875,11 @@ function officialList(payload: any, keys: string[]): any[] {
 function officialStrings(payload: any): string[] {
   const data = payload?.data ?? payload
   if (Array.isArray(data)) {
-    return data.map((item) => (typeof item === 'string' ? item : item?.keyword || item?.search_keyword || pretty(item)))
+    return data.map((item) => (typeof item === 'string' ? item : item?.keyword || item?.search_keyword || compactUnknown(item)))
   }
   const list = data?.search_keywords || data?.keywords || data?.list || data?.trending_search_keywords || data?.search_list
   if (Array.isArray(list)) {
-    return list.map((item: any) => (typeof item === 'string' ? item : item?.keyword || item?.search_keyword || pretty(item)))
+    return list.map((item: any) => (typeof item === 'string' ? item : item?.keyword || item?.search_keyword || compactUnknown(item)))
   }
   return []
 }
@@ -623,7 +1041,7 @@ function toggleHashtag(tag: string) {
 
 async function loadSettings() {
   if (!accountId.value) return
-  settingsJson.value = pretty(await TkBusinessPublishCenterApi.getVideoSettings(accountId.value))
+  videoSettings.value = await TkBusinessPublishCenterApi.getVideoSettings(accountId.value)
 }
 
 async function submitPublish() {
@@ -756,7 +1174,17 @@ async function loadCommentReplies(row: any) {
     video_id: commentVideoId.value,
     comment_id: row.comment_id
   })
-  ElMessageBox.alert(pretty(data), '评论回复', { customStyle: { maxWidth: '720px' } })
+    const replies = officialList(data, ['comments', 'replies', 'reply_list', 'list'])
+    const text = replies.length
+      ? replies
+          .map((item: any, index: number) => {
+            const body = item?.text || item?.content || compactUnknown(item)
+            const likes = item?.likes != null ? `，点赞 ${item.likes}` : ''
+            return `${index + 1}. ${body}${likes}`
+          })
+          .join('\n')
+      : compactUnknown(officialPayloadData(data) || data)
+    ElMessageBox.alert(text || '没有回复', '评论回复', { customStyle: { maxWidth: '720px' }, dangerouslyUseHTMLString: false })
 }
 
 async function replyComment(row: any) {
@@ -810,34 +1238,32 @@ async function sparkSetting(on: boolean) {
     adPromotable: on,
     authorizationDays: sparkDays.value
   })
-  sparkResult.value = pretty(data)
+  sparkResult.value = data
   message.success(on ? '已开启广告授权设置' : '已关闭广告授权设置')
 }
 
 async function sparkAuthorize() {
-  sparkResult.value = pretty(
-    await TkBusinessPublishCenterApi.createSparkAuthorize({
-      businessAccountId: accountId.value!,
-      itemId: sparkItemId.value,
-      authorizationDays: sparkDays.value
-    })
-  )
+  sparkResult.value = await TkBusinessPublishCenterApi.createSparkAuthorize({
+    businessAccountId: accountId.value!,
+    itemId: sparkItemId.value,
+    authorizationDays: sparkDays.value
+  })
   message.success('已提交生成/延长授权码')
 }
 
 async function sparkStatus() {
-  sparkResult.value = pretty(await TkBusinessPublishCenterApi.getSparkStatus(accountId.value!, sparkItemId.value))
+  sparkResult.value = await TkBusinessPublishCenterApi.getSparkStatus(accountId.value!, sparkItemId.value)
 }
 
 async function sparkDelete() {
   await ElMessageBox.confirm('确认删除该视频的广告授权码？', '删除确认', { type: 'warning' })
-  sparkResult.value = pretty(await TkBusinessPublishCenterApi.deleteSparkAuthorize(accountId.value!, sparkItemId.value))
+  sparkResult.value = await TkBusinessPublishCenterApi.deleteSparkAuthorize(accountId.value!, sparkItemId.value)
   message.success('已删除授权码')
 }
 
 async function loadSparkRecommend() {
   const data = await TkBusinessPublishCenterApi.recommendSparkVideos(accountId.value!)
-  sparkResult.value = pretty(data)
+  sparkResult.value = data
   const list = officialList(data, ['videos', 'list', 'recommendations'])
   sparkRecommend.value = list
   sparkRecommendKeys.value = list[0] ? Object.keys(list[0]) : []
@@ -848,14 +1274,12 @@ async function loadTto() {
 }
 
 async function joinCampaign() {
-  ttoResult.value = pretty(await TkBusinessPublishCenterApi.joinCampaign(accountId.value!, inviteLink.value))
+  ttoResult.value = await TkBusinessPublishCenterApi.joinCampaign(accountId.value!, inviteLink.value)
   message.success('已提交加入活动')
 }
 
 async function linkVideo() {
-  ttoResult.value = pretty(
-    await TkBusinessPublishCenterApi.linkCampaignVideo(accountId.value!, inviteLink.value, ttoVideoId.value)
-  )
+  ttoResult.value = await TkBusinessPublishCenterApi.linkCampaignVideo(accountId.value!, inviteLink.value, ttoVideoId.value)
   message.success('已提交把视频挂到活动')
 }
 
@@ -914,18 +1338,32 @@ onUnmounted(() => {
   color: #475569;
   font-size: 12px;
 }
-.json-block,
-.json-value {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 12px;
-  line-height: 1.5;
+.official-error {
+  color: #b91c1c;
+  margin: 0 0 8px;
 }
-.json-block {
+.profile-hero {
+  margin-bottom: 12px;
+}
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+.metric-card {
   background: #f8fafc;
+  border-radius: 8px;
   padding: 12px;
-  border-radius: 6px;
+}
+.metric-label {
+  color: #64748b;
+  font-size: 12px;
+}
+.metric-value {
+  font-size: 20px;
+  font-weight: 600;
+  margin-top: 4px;
+  word-break: break-all;
 }
 .section-title {
   margin: 20px 0 10px;
