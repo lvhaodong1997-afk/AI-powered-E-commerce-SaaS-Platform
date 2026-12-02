@@ -81,7 +81,7 @@ const object = fields => {
   const required = parsed.filter(p => p.required).map(p => p.name)
   return { type: 'object', properties: Object.fromEntries(parsed.map(p => [p.name, p.schema])), ...(required.length ? { required } : {}) }
 }
-spec.info.version = '2.5.1'
+spec.info.version = '2.6.0'
 parameters.BusinessConnection = { name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^bizconn_[0-9a-f]{32}$' } }
 schemas.BusinessOAuthSession = { type: 'object', properties: {
   sessionId: { type: 'string' }, kind: { type: 'string', enum: ['ORGANIC', 'BRAND_TCM'] },
@@ -154,6 +154,35 @@ if (schemas.BusinessTask?.properties.state?.enum && !schemas.BusinessTask.proper
 }
 for (const [name, schema] of Object.entries(schemas)) {
   if (name.startsWith('Business') && schema.properties?.canPublish) schema.properties.canDraft = { type: 'boolean' }
+}
+const relayRoot = root.replace('/open/v1/', '/open/v2/')
+schemas.BusinessRelayOAuthSession = { type: 'object', required: ['sessionId', 'kind', 'state', 'expiresAt'], properties: {
+  ...schemas.BusinessOAuthSession.properties,
+  authorizeUrl: { type: 'string', format: 'uri', nullable: true, description: 'Create response only. Render this URL locally as a QR code or open it in a browser.' },
+  expiresAt: { type: 'string', format: 'date-time' },
+  connectionId: { type: 'string', pattern: '^bizconn_[0-9a-f]{32}$', description: 'ORGANIC success only.' },
+  brandConnectionId: { type: 'string', pattern: '^bizbrand_[0-9a-f]{32}$', description: 'BRAND_TCM success only.' }
+} }
+for (const [route, pathItem] of Object.entries(spec.paths)) {
+  if (!route.startsWith(`${root}/`)) continue
+  const item = JSON.parse(JSON.stringify(pathItem))
+  item.parameters = (item.parameters || []).filter(p => p.$ref !== signature.$ref && p.name !== 'workspaceId')
+  for (const method of ['get', 'post']) {
+    const op = item[method]
+    if (!op) continue
+    op.operationId += 'RelayV2'
+    if (op.parameters) op.parameters = op.parameters.filter(p => p.$ref !== signature.$ref && p.name !== 'workspaceId')
+    op.description = (op.description || '').replace(/\s*The workspace must be approved\./, '')
+    op.description = `Client-isolated relay. No TK workspace, company or operator. ${op.description}`
+    if (route.includes('/auth/sessions')) {
+      op.responses[200] = result(ref('schemas/BusinessRelayOAuthSession'))
+    }
+    if (/\/tto\/(campaigns|prerequisites)$/.test(route)) {
+      op.parameters = [...(op.parameters || []), { in: 'query', name: 'brandConnectionId',
+        required: route.endsWith('/campaigns'), schema: { type: 'string', pattern: '^bizbrand_[0-9a-f]{32}$' } }]
+    }
+  }
+  spec.paths[route.replace(root, relayRoot)] = item
 }
 const guidePath = path.join(here, 'tiktok-business-publishing.md')
 const guide = fs.readFileSync(guidePath, 'utf8').split('<!-- business-operations -->')[0].trimEnd() + '\n\n<!-- business-operations -->\n\n'

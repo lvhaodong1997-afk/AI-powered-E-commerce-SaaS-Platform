@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.tk.controller.open.business;
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkBusinessOpenOperation;
+import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiContext;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiResponse;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessOpenOperations;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -20,7 +21,8 @@ import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmis
 @RestController
 @TenantIgnore
 @RequiredArgsConstructor
-@RequestMapping("/admin-api/tk/open/v1/tiktok-business/connections/{id:bizconn_[0-9a-f]{32}}")
+@RequestMapping({"/admin-api/tk/open/v1/tiktok-business/connections/{id:bizconn_[0-9a-f]{32}}",
+        "/admin-api/tk/open/v2/tiktok-business/connections/{id:bizconn_[0-9a-f]{32}}"})
 public class TkOpenTiktokBusinessOperationsController {
     private final TkBusinessOpenOperations service;
 
@@ -81,6 +83,10 @@ public class TkOpenTiktokBusinessOperationsController {
 
     private static String workspace(Map<String, String> input) {
         String value = input.remove("workspaceId");
+        if (TkOpenApiContext.isBusinessRelay()) {
+            if (value != null) throw invalid("workspaceId is not supported in v2");
+            return null;
+        }
         if (value == null) throw invalid("workspaceId is required");
         return value;
     }

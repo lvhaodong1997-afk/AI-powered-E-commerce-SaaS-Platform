@@ -66,6 +66,10 @@ public class TkTiktokTtoTcmAuthServiceImpl implements TkTiktokTtoTcmAuthService 
         return createRedirect(tenantId, companyId, operatorId, TkBusinessOAuthGuard.OPEN_REDIRECT);
     }
 
+    public TkTiktokTtoTcmAuthRedirectRespVO createRelayRedirect(long partition) {
+        return createRedirect(partition, partition, null, TkBusinessOAuthGuard.RELAY_REDIRECT);
+    }
+
     private TkTiktokTtoTcmAuthRedirectRespVO createRedirect(Long tenantId, Long companyId, Long operatorId, String authType) {
         String state = IdUtil.fastSimpleUUID();
         boolean configured = apiClient.isTcmAuthConfigured();
@@ -210,6 +214,8 @@ public class TkTiktokTtoTcmAuthServiceImpl implements TkTiktokTtoTcmAuthService 
         } else {
             accountMapper.updateById(account);
         }
+        callbackGuard.bindRelay(TkBusinessOAuthGuard.Kind.BRAND_TCM, session.getAuthType(), session.getState(),
+                session.getTenantId(), session.getCompanyId(), account.getId());
         session.setStatus("SUCCESS");
         session.setFailReason(null);
         authSessionMapper.updateById(session);

@@ -62,6 +62,10 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
         return createRedirect(tenantId, companyId, operatorId, TkBusinessOAuthGuard.OPEN_REDIRECT);
     }
 
+    public TkTiktokBusinessAuthRedirectRespVO createRelayRedirect(long partition) {
+        return createRedirect(partition, partition, null, TkBusinessOAuthGuard.RELAY_REDIRECT);
+    }
+
     private TkTiktokBusinessAuthRedirectRespVO createRedirect(Long tenantId, Long companyId, Long operatorId, String authType) {
         String state = IdUtil.fastSimpleUUID();
         boolean configured = apiClient.isConfigured();
@@ -260,6 +264,8 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
         } else {
             accountMapper.updateById(account);
         }
+        callbackGuard.bindRelay(TkBusinessOAuthGuard.Kind.ORGANIC, session.getAuthType(), session.getState(),
+                session.getTenantId(), session.getCompanyId(), account.getId());
         session.setStatus("SUCCESS");
         session.setFailReason(null);
         authSessionMapper.updateById(session);

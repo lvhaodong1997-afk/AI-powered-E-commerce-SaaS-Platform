@@ -22,6 +22,7 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
     private static final String FACEBOOK = "/admin-api/tk/open/v1/facebook/";
     private static final String INSTAGRAM = "/admin-api/tk/open/v1/instagram/";
     private static final String BUSINESS = "/admin-api/tk/open/v1/tiktok-business/";
+    static final String BUSINESS_RELAY = "/admin-api/tk/open/v2/tiktok-business/";
 
     public static final String HEADER_CLIENT_ID = "X-TK-Client-Id";
     public static final String HEADER_TIMESTAMP = "X-TK-Timestamp";
@@ -44,7 +45,9 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        if (uri != null && uri.startsWith(BUSINESS)) return "OPTIONS".equalsIgnoreCase(request.getMethod());
+        if (uri != null && (uri.startsWith(BUSINESS) || uri.startsWith(BUSINESS_RELAY))) {
+            return "OPTIONS".equalsIgnoreCase(request.getMethod());
+        }
         if (uri != null && (uri.startsWith(FACEBOOK) || uri.startsWith(INSTAGRAM))) {
             return "OPTIONS".equals(request.getMethod()) || (("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))
                     && uri.matches("/admin-api/tk/open/v1/(facebook|instagram)/provider-media/metatask_[0-9a-f]{32}"));
@@ -83,7 +86,7 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
                     clientId, request.getHeader(HEADER_TIMESTAMP), request.getHeader(HEADER_NONCE),
                     request.getHeader(HEADER_SIGNATURE), request.getMethod(), requestTarget,
                     cachedRequest.getBody(), clientIp, requiredPermission(request.getRequestURI())));
-            TkOpenApiContext.set(principal, requestId);
+            TkOpenApiContext.set(principal, requestId, request.getRequestURI().startsWith(BUSINESS_RELAY));
             filterChain.doFilter(cachedRequest, response);
         } catch (TkOpenApiException ex) {
             errorCode = ex.getCode();
@@ -164,8 +167,8 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private String requiredPermission(String uri) {
-        if (uri.startsWith(BUSINESS)) {
-            String suffix = uri.substring(BUSINESS.length());
+        if (uri.startsWith(BUSINESS) || uri.startsWith(BUSINESS_RELAY)) {
+            String suffix = uri.substring(uri.startsWith(BUSINESS) ? BUSINESS.length() : BUSINESS_RELAY.length());
             return "tiktok-business." + TkBusinessOpenOperation.permissionFor(suffix);
         }
         if (uri.startsWith(FACEBOOK) || uri.startsWith(INSTAGRAM)) {

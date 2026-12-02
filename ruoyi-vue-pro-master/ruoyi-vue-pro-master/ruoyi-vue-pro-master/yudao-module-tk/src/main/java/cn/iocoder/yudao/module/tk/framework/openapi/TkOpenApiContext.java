@@ -6,6 +6,7 @@ public final class TkOpenApiContext {
 
     private static final ThreadLocal<TkOpenApiPrincipal> PRINCIPAL = new ThreadLocal<>();
     private static final ThreadLocal<String> REQUEST_ID = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> BUSINESS_RELAY = new ThreadLocal<>();
 
     private TkOpenApiContext() {
     }
@@ -27,18 +28,27 @@ public final class TkOpenApiContext {
     }
 
     public static void set(TkOpenApiPrincipal principal, String requestId) {
+        set(principal, requestId, false);
+    }
+
+    public static void set(TkOpenApiPrincipal principal, String requestId, boolean businessRelay) {
         PRINCIPAL.set(principal);
         REQUEST_ID.set(requestId);
+        BUSINESS_RELAY.set(businessRelay);
     }
+
+    public static boolean isBusinessRelay() { return Boolean.TRUE.equals(BUSINESS_RELAY.get()); }
 
     public static void clear() {
         PRINCIPAL.remove();
         REQUEST_ID.remove();
+        BUSINESS_RELAY.remove();
     }
 
     public static <T> T call(TkOpenApiPrincipal principal, String requestId, Supplier<T> action) {
         TkOpenApiPrincipal oldPrincipal = PRINCIPAL.get();
         String oldRequestId = REQUEST_ID.get();
+        boolean oldBusinessRelay = isBusinessRelay();
         set(principal, requestId);
         try {
             return action.get();
@@ -46,7 +56,7 @@ public final class TkOpenApiContext {
             if (oldPrincipal == null) {
                 clear();
             } else {
-                set(oldPrincipal, oldRequestId);
+                set(oldPrincipal, oldRequestId, oldBusinessRelay);
             }
         }
     }

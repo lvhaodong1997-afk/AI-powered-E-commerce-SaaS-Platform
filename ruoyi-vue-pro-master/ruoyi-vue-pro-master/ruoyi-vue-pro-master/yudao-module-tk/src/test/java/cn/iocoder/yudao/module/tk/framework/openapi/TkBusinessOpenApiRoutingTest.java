@@ -16,6 +16,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class TkBusinessOpenApiRoutingTest {
     @Test
+    void relayAuthorizationAndPublishingAreSigned() {
+        TkOpenApiAuthenticationFilter filter = new TkOpenApiAuthenticationFilter(null, null, 8388608);
+        String root = "/admin-api/tk/open/v2/tiktok-business/";
+        assertFalse(filter.shouldNotFilter(new MockHttpServletRequest("POST", root + "auth/sessions")));
+        assertFalse(filter.shouldNotFilter(new MockHttpServletRequest("GET", root + "auth/sessions/bizauth_test")));
+        assertEquals("tiktok-business.manage",
+                ReflectionTestUtils.invokeMethod(filter, "requiredPermission", root + "auth/sessions"));
+        assertEquals("tiktok-business.publish",
+                ReflectionTestUtils.invokeMethod(filter, "requiredPermission", root + "publish/tasks"));
+    }
+
+    @Test
     void allBusinessRoutesRequireBusinessPermissionAndHmac() {
         TkOpenApiAuthenticationFilter filter = new TkOpenApiAuthenticationFilter(null, null, 8388608);
         String root = "/admin-api/tk/open/v1/tiktok-business/";
@@ -58,6 +70,20 @@ class TkBusinessOpenApiRoutingTest {
             }
             mvc.perform(req.param("workspaceId", "3d0633a2-1ec4-472d-bd57-18fda010d923")
                     .header("Idempotency-Key", "route-test")).andExpect(status().isOk());
+            String relayPath = path.replace("/open/v1/", "/open/v2/");
+            if (op == TkBusinessOpenOperation.COMMENT_IMAGE) {
+                req = post(relayPath).contentType(MediaType.APPLICATION_OCTET_STREAM).content(new byte[]{1});
+            } else if (op.write || op == TkBusinessOpenOperation.LINK_REQUESTS) {
+                req = post(relayPath).contentType(MediaType.APPLICATION_JSON).content("{}");
+            } else {
+                req = get(relayPath);
+            }
+            TkOpenApiContext.set(new TkOpenApiPrincipal("client", "test", "*"), "test", true);
+            try {
+                mvc.perform(req.header("Idempotency-Key", "route-test")).andExpect(status().isOk());
+            } finally {
+                TkOpenApiContext.clear();
+            }
         }
     }
 }

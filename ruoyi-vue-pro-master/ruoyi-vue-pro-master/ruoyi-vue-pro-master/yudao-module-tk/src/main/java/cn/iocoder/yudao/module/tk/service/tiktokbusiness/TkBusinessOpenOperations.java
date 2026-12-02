@@ -68,11 +68,11 @@ public class TkBusinessOpenOperations {
                 return videos;
             case HISTORY: return submissions.history(c.owner(), size(input), offset(input));
             case PREREQUISITES:
-                return Collections.singletonMap("officialInviteReady", brand(c).isPresent());
+                return Collections.singletonMap("officialInviteReady", brand(c, input.get("brandConnectionId")).isPresent());
             case CAMPAIGNS:
                 int campaignPage = page(input), campaignSize = number(input, "pageSize", 5, 1, 5);
-                TkTiktokTtoTcmAccountDO b = brand(c).orElseThrow(() -> TkOpenApiException.forbidden(
-                        "BUSINESS_TCM_NOT_BOUND", "Bind an authorized brand account to this connection"));
+                TkTiktokTtoTcmAccountDO b = brand(c, input.get("brandConnectionId")).orElseThrow(() -> TkOpenApiException.forbidden(
+                        "BUSINESS_TCM_NOT_BOUND", c.scope.relay() ? "Supply an authorized brandConnectionId" : "Bind an authorized brand account to this connection"));
                 return provider(() -> official(api.listTcmCampaigns(cipher.decrypt(b.getAccessTokenCipher()),
                         b.getTtoTcmAccountId(), null, null, campaignPage, campaignSize)));
             default: break;
@@ -238,7 +238,7 @@ public class TkBusinessOpenOperations {
     }
 
     private Connection authorize(String workspace, String id, TkBusinessOpenOperation op) {
-        return business.connection(TkBusinessOpenService.scope("workspaceId=" + workspace, op.permission), id);
+        return business.connection(TkBusinessOpenService.scope(workspace == null ? null : "workspaceId=" + workspace, op.permission), id);
     }
 
     private AccountContext context(Connection c, TkTiktokBusinessAccountDO account) {
@@ -249,9 +249,17 @@ public class TkBusinessOpenOperations {
         return new AccountContext(account, account.getOpenId(), token);
     }
 
-    private Optional<TkTiktokTtoTcmAccountDO> brand(Connection c) {
-        List<Long> ids = jdbc.queryForList("SELECT tcm_account_id FROM tk_business_open_brand WHERE connection_id=?", Long.class, c.id);
-        if (ids.isEmpty()) return Optional.empty();
+    private Optional<TkTiktokTtoTcmAccountDO> brand(Connection c, String brandId) {
+        List<Long> ids;
+        if (c.scope.relay()) {
+            if (brandId == null) return Optional.empty();
+            if (!brandId.matches("bizbrand_[0-9a-f]{32}")) throw invalid("Invalid brandConnectionId");
+            ids = jdbc.queryForList("SELECT account_id FROM tk_business_relay_brand WHERE client_id=? AND partition_id=? AND connection_id=?",
+                    Long.class, c.scope.client, c.tenant, brandId);
+        } else {
+            ids = jdbc.queryForList("SELECT tcm_account_id FROM tk_business_open_brand WHERE connection_id=?", Long.class, c.id);
+        }
+        if (ids.size() != 1) return Optional.empty();
         TkTiktokTtoTcmAccountDO b = TenantUtils.execute(c.tenant, () -> brands.selectById(ids.get(0)));
         return Optional.ofNullable(b).filter(a -> Objects.equals(a.getTenantId(), c.tenant)
                 && Objects.equals(a.getCompanyId(), c.company) && Integer.valueOf(0).equals(a.getStatus())

@@ -21,10 +21,10 @@ def main():
     guide = Path(__file__).with_name("tiktok-business-publishing.md").read_text(encoding="utf-8")
     spec = json.loads(Path(__file__).with_name("tk-platform-openapi.json").read_text(encoding="utf-8"))
     doc = Document(args.source)
-    revision = next((p for p in doc.paragraphs if p.text.startswith("v1.7 ")), None)
-    if revision is not None:
+    revision = next((p for p in doc.paragraphs if p.text.startswith(("v1.8 ", "v1.7 "))), None)
+    if revision is not None and not any(p.text.startswith("v1.9 ") for p in doc.paragraphs):
         revision.insert_paragraph_before(
-            "v1.8  2026-12-02：商务发布中心七个板块新增第三方接口，OpenAPI 2.5.0。", style=revision.style
+            "v1.9  2026-12-02：商务 OpenAPI 2.6.0，新增独立 v2 中转及二维码授权。", style=revision.style
         )
     heading = next(p for p in doc.paragraphs if p.text.startswith("16 TikTok "))
     container = heading._p.getparent()
@@ -32,7 +32,7 @@ def main():
         if not element.tag.endswith("}sectPr"):
             container.remove(element)
     doc.add_heading("16 TikTok 商务发布中心", level=1)
-    body(doc, "适用 OpenAPI 2.5.0。仅针对 TikTok API for Business Organic 和 TikTok One，不与普通 Content Posting 或 TikTok Shop 混用。")
+    body(doc, "适用 OpenAPI 2.6.0。仅针对 TikTok API for Business Organic 和 TikTok One，不与普通 Content Posting 或 TikTok Shop 混用。")
     table_rows = []
     def flush():
         if not table_rows:
@@ -82,7 +82,7 @@ def main():
     flush()
     doc.add_heading("16.4 接口验收", level=2)
     business = [p for p in spec["paths"] if "/tiktok-business/" in p]
-    body(doc, f"共 {len(business)} 个商务 OpenAPI 路径。先核对工作区权限，再用测试账号分别验证发帖、项目关联和 Watch Now。")
+    body(doc, f"共 {len(business)} 个商务 OpenAPI 路径（含 v1 兼容及 v2）。新接入先验证用户扫码同意及连接返回，再分别验证发帖、项目关联和 Watch Now。")
     doc.save(args.output)
 
 

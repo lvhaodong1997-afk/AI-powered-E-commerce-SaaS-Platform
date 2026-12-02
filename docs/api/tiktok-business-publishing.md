@@ -2,7 +2,19 @@
 
 本接口调用 TikTok API for Business (Organic)，不是 `/tiktok/` Content Posting 或 TikTok Shop。
 
+新接入使用 `/admin-api/tk/open/v2/tiktok-business`。即映只调用 TK，不配置 TikTok 应用，不接 TikTok 回调，也不接触平台令牌。下面的工作区审批和人工绑号只适用于旧版 v1。
+
 ## 开通和鉴权
+
+### v2 扫码授权
+
+1. 即映后端按实际 v2 路径和查询串签名，不发送 `workspaceId`、租户、公司或操作人。客户端仍需拥有对应 `tiktok-business.*` 接口权限。
+2. `POST /auth/sessions` 发送 `kind: ORGANIC` 或 `kind: BRAND_TCM`，获得 `sessionId`、`authorizeUrl`、`state`、`expiresAt`（UTC ISO 8601）。只用 `authorizeUrl` 本地生成二维码，并保留“在浏览器打开”入口。不要把链接发送给第三方制码网站，也不要写入日志。
+3. 用户用手机扫码并在 TikTok 官方页面确认。TikTok 回调 TK；即映签名调用 `GET /auth/sessions/{id}`，等待 `SUCCESS`、`FAILED` 或 `EXPIRED`。建议每 3 至 5 秒查询，终态或到期停止；过期时创建新会话。用户扫码本身不是授权成功。
+4. `ORGANIC` 成功返回 `connectionId`，直接用于该客户端名下的视频、图文及其他商务接口；`BRAND_TCM` 成功返回 `brandConnectionId`，通过查询参数传给 `GET /connections/{id}/tto/campaigns`（必传）或 `tto/prerequisites`（可选）。无需 TK 人工绑号。即映需自行校验当前用户能操作的会话和连接，不应把整个 API 客户端的账号列表直接暴露给所有用户。
+5. 下方 v1 表中的路径、权限及请求体，v2 仍可按相同方式使用，但不传 `workspaceId`。历史 v1 任务按旧路径查询，不会自动迁移或重新发布。v2 使用外部素材的 `mediaId`；依赖 TK 内部成片分配的能力不作为即映接入前置条件。当前签名直传仍限制单文件 8 MiB。
+
+### v1 兼容流程
 
 1. 账号持有人在「商务发布中心」授权，或由已开通的第三方工作区发起授权会话，用户在 TikTok 官方页面完成扫码或浏览器授权。第三方不接收 TikTok Token，不处理 OAuth 回调。
 2. 平台运营先在 `tk_business_open_workspace` 审批客户端工作区，再在 `tk_business_open_connection` 绑定同租户、同公司的商务账号。绑定需提供 `connection_id`（`bizconn_` 加 32 位小写十六进制字符）和 `account_id`。审批停用、缺失或归属不符时禁止访问。迁移只保留归属唯一的旧工作区；授权会话还需审批时配置有效操作人。

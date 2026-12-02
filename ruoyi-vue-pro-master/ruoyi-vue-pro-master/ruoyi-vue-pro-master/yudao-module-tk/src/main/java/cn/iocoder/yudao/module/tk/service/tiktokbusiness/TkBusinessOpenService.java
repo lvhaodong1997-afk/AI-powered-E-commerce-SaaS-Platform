@@ -24,18 +24,21 @@ import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmis
 @Service
 @RequiredArgsConstructor
 public class TkBusinessOpenService {
+    static final String RELAY = "relay-v2";
+    static final String RELAY_OWNER = " AND EXISTS (SELECT 1 FROM tk_open_api_client a WHERE a.client_id=c.client_id"
+            + " AND c.tenant_id=-CAST(a.id AS SIGNED) AND c.company_id=c.tenant_id AND a.deleted=0 AND a.status=0)";
     private static final String WORKSPACE_ALLOWED = " AND EXISTS (SELECT 1 FROM tk_business_open_workspace w"
             + " WHERE w.client_id=c.client_id AND w.workspace_id=c.workspace_id"
             + " AND w.enabled=1 AND w.tenant_id=c.tenant_id AND w.company_id=c.company_id)";
     private static final String OWNED = "SELECT c.* FROM tk_business_open_connection c"
-            + " WHERE c.client_id=? AND c.workspace_id=? AND c.enabled=1" + WORKSPACE_ALLOWED;
+            + " WHERE c.client_id=? AND c.workspace_id=? AND c.enabled=1";
     private final JdbcTemplate jdbc;
     private final TkBusinessSubmissionService submissions;
     private final TkTiktokBusinessCenterServiceImpl center;
 
     public List<ConnectionView> connections(String query) {
         Scope scope = scope(query, "auth");
-        return jdbc.query(OWNED + " ORDER BY connection_id LIMIT 100", CONNECTION, scope.client, scope.workspace)
+        return jdbc.query(OWNED + scope.ownerCondition() + " ORDER BY connection_id LIMIT 100", CONNECTION, scope.client, scope.workspace)
                 .stream().map(this::view).collect(java.util.stream.Collectors.toList());
     }
 
@@ -125,7 +128,7 @@ public class TkBusinessOpenService {
         List<String> connectionIds = jdbc.queryForList("SELECT connection_id FROM tk_business_open_connection c"
                 + " JOIN tk_business_submission s ON c.account_id=s.account_id AND c.tenant_id=s.tenant_id"
                 + " AND c.company_id=s.company_id WHERE s.id=? AND s.owner_key=? AND c.client_id=? AND c.workspace_id=?"
-                + " AND c.enabled=1" + WORKSPACE_ALLOWED, String.class, id, scope.key(), scope.client, scope.workspace);
+                + " AND c.enabled=1" + scope.ownerCondition(), String.class, id, scope.key(), scope.client, scope.workspace);
         if (connectionIds.size() != 1) throw missing();
         return submissions.status(connection(scope, connectionIds.get(0)).owner(), id);
     }
@@ -153,7 +156,7 @@ public class TkBusinessOpenService {
     }
 
     Connection connection(Scope scope, String id) {
-        return jdbc.query(OWNED + " AND connection_id=?", CONNECTION, scope.client, scope.workspace, id)
+        return jdbc.query(OWNED + scope.ownerCondition() + " AND connection_id=?", CONNECTION, scope.client, scope.workspace, id)
                 .stream().findFirst().orElseThrow(TkBusinessSubmissionService::missing);
     }
 
@@ -162,6 +165,10 @@ public class TkBusinessOpenService {
         if (principal == null) throw TkOpenApiException.unauthorized("OPEN_API_AUTH_HEADER_MISSING", "HMAC is required");
         if (!principal.hasPermission("tiktok-business." + permission)) {
             throw TkOpenApiException.forbidden("OPEN_API_PERMISSION_DENIED", "Business permission is not granted");
+        }
+        if (TkOpenApiContext.isBusinessRelay()) {
+            if (query != null && !query.isEmpty()) throw invalid("This v2 operation does not accept query parameters");
+            return new Scope(principal.getClientId(), RELAY);
         }
         if (query == null || !query.matches("workspaceId=[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
             throw invalid("Supply exactly one lowercase workspaceId in the signed query");
@@ -183,6 +190,8 @@ public class TkBusinessOpenService {
     @RequiredArgsConstructor
     static class Scope {
         final String client, workspace;
+        boolean relay() { return RELAY.equals(workspace); }
+        String ownerCondition() { return relay() ? RELAY_OWNER : WORKSPACE_ALLOWED; }
         String key() { return "open:" + client + ":" + workspace; }
     }
 

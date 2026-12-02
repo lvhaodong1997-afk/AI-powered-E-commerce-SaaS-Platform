@@ -145,6 +145,7 @@ yudao:
       - /admin-api/tk/open/v1/x/**
       - /admin-api/tk/open/v1/youtube/**
       - /admin-api/tk/open/v1/tiktok-business/**
+      - /admin-api/tk/open/v2/tiktok-business/**
       - /admin-api/tk/open/v1/facebook/**
       - /admin-api/tk/open/v1/instagram/**
     ignore-visit-urls:

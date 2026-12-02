@@ -17,7 +17,7 @@ import java.util.List;
 @RestController
 @TenantIgnore
 @RequiredArgsConstructor
-@RequestMapping("/admin-api/tk/open/v1/tiktok-business")
+@RequestMapping({"/admin-api/tk/open/v1/tiktok-business", "/admin-api/tk/open/v2/tiktok-business"})
 public class TkOpenTiktokBusinessController {
     private final TkBusinessOpenService business;
     private final TkBusinessOpenAuthorization authorization;
