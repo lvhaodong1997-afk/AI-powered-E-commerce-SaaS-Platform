@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -272,7 +273,10 @@ public class TkTiktokBusinessApiClient {
     }
 
     public JsonNode getTokenInfo(String accessToken) {
-        return getJson(TOKEN_INFO_URL, accessToken);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("access_token", accessToken);
+        body.put("app_id", getClientId());
+        return postJson(TOKEN_INFO_URL, null, body);
     }
 
     public JsonNode joinCreatorCampaign(String accessToken, Map<String, Object> body) {
@@ -580,10 +584,14 @@ public class TkTiktokBusinessApiClient {
         return request("GET", url, accessToken, null);
     }
 
+    HttpURLConnection openConnection(String url) throws IOException {
+        return (HttpURLConnection) URI.create(url).toURL().openConnection();
+    }
+
     private JsonNode request(String method, String url, String accessToken, String jsonBody) {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
+            connection = openConnection(url);
             connection.setRequestMethod(method);
             connection.setConnectTimeout(TIMEOUT_MS);
             connection.setReadTimeout(TIMEOUT_MS);

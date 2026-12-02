@@ -48,7 +48,7 @@
             <el-table-column label="操作" width="280" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="selectAndLoadProfile(row)">资料与洞察</el-button>
-                <el-button link type="primary" @click="loadTokenInfo(row.id)">Token 范围</el-button>
+                <el-button link type="primary" @click="loadTokenInfo(row.id)">查看授权权限</el-button>
                 <el-button link type="danger" @click="unbindAccount(row)" v-hasPermi="['tk:tiktok-account:update']">解绑</el-button>
               </template>
             </el-table-column>
@@ -120,7 +120,7 @@
             </el-col>
           </el-row>
           <el-card v-if="tokenInfo" shadow="never" class="mt-16px">
-            <template #header>Token 权限范围</template>
+            <template #header>授权权限</template>
             <p v-if="tokenView.error" class="official-error">{{ tokenView.error }}</p>
             <el-descriptions v-if="tokenView.rows.length" :column="1" border size="small">
               <el-descriptions-item v-for="item in tokenView.rows" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
@@ -613,7 +613,7 @@ const FIELD_LABELS: Record<string, string> = {
   comment_disabled: '评论',
   duet_disabled: '合拍（Duet）',
   stitch_disabled: '拼接（Stitch）',
-  privacy_level_options: '可见范围',
+  privacy_level_options: '可选可见范围',
   privacy_level: '可见范围',
   max_video_post_duration_sec: '最长视频时长（秒）',
   scope: '权限范围',
@@ -691,6 +691,7 @@ const OFFICIAL_STATUS_LABELS: Record<string, string> = {
   PUBLISHING: '发布中',
   SUCCESS: '成功',
   PUBLISHED: '已发布',
+  PUBLISH_COMPLETE: '发布完成',
   FAILED: '失败',
   FAIL: '失败',
   ERROR: '失败'
@@ -742,10 +743,9 @@ function officialInfoText(row: { officialStatus?: string; officialMessage?: stri
 }
 
 function formatPrivacy(value: any) {
-  if (Array.isArray(value)) {
-    return value.map((item) => PRIVACY_LABELS[String(item)] || String(item)).join('、')
-  }
-  return PRIVACY_LABELS[String(value)] || String(value ?? '—')
+  const levels = Array.isArray(value) ? value : String(value ?? '').split(/[,;，；]/)
+  return levels.map((item) => String(item ?? '').trim()).filter(Boolean)
+    .map((level) => PRIVACY_LABELS[level] || level).join('、') || '—'
 }
 
 function splitScopes(raw: any): string[] {
@@ -896,7 +896,8 @@ function presentOfficial(payload: any, options: { preferMetrics?: boolean; setti
       }
       continue
     }
-    if (typeof value === 'object') {
+    const labeledList = Array.isArray(value) && ['privacy_level_options', 'privacy_level', 'scope', 'scopes', 'granted_scopes'].includes(key)
+    if (typeof value === 'object' && !labeledList) {
       view.others.push({ label: fieldLabel(key), text: compactUnknown(value) })
       continue
     }
