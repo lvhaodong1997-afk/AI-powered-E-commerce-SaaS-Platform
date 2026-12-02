@@ -24,6 +24,10 @@ public final class TkTiktokBusinessOrganicPublishRules {
 
     public static final int PHOTO_IMAGE_LIMIT = 35;
 
+    private static final Set<String> PHOTO_PRIVACY_LEVELS = Collections.unmodifiableSet(
+            new java.util.HashSet<>(Arrays.asList("PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS",
+                    "FOLLOWER_OF_CREATOR", "SELF_ONLY")));
+
     /** Official /business/photo/publish/ file types: JPG, JPEG, or WebP. PNG is rejected by TikTok. */
     public static final Set<String> OFFICIAL_PHOTO_IMAGE_EXTENSIONS = Collections.unmodifiableSet(
             new java.util.LinkedHashSet<>(Arrays.asList("jpg", "jpeg", "webp")));
@@ -131,6 +135,34 @@ public final class TkTiktokBusinessOrganicPublishRules {
             }
         }
         return text.toString();
+    }
+
+    static void validateCenterPostSettings(String mediaType, String privacyLevel, Boolean disableComment,
+                                           Boolean disableDuet, Boolean disableStitch, Map<?, ?> settings) {
+        if ("PHOTO".equals(mediaType)) {
+            String level = StrUtil.trim(privacyLevel);
+            if (StrUtil.isBlank(level)) {
+                throw new IllegalArgumentException("请选择本次图文作品的可见范围");
+            }
+            Object raw = settings.get("privacy_level_options");
+            List<?> options = raw instanceof List ? (List<?>) raw : raw instanceof String
+                    ? Arrays.asList(((String) raw).split("[,;，；]")) : Collections.emptyList();
+            if (!PHOTO_PRIVACY_LEVELS.contains(level) || options.stream().noneMatch(
+                    option -> option instanceof String && level.equals(((String) option).trim()))) {
+                throw new IllegalArgumentException("当前账号不支持所选可见范围，请刷新账号限制后重试");
+            }
+        }
+        requireInteractionAllowed(disableComment, settings.get("comment_disabled"), "评论");
+        if ("VIDEO".equals(mediaType)) {
+            requireInteractionAllowed(disableDuet, settings.get("duet_disabled"), "合拍");
+            requireInteractionAllowed(disableStitch, settings.get("stitch_disabled"), "拼接");
+        }
+    }
+
+    private static void requireInteractionAllowed(Boolean disable, Object accountDisabled, String label) {
+        if (Boolean.FALSE.equals(disable) && !Boolean.FALSE.equals(accountDisabled) && !"false".equals(accountDisabled)) {
+            throw new IllegalArgumentException("当前账号不允许开启" + label + "，请刷新账号限制后重试");
+        }
     }
 
     public static Map<String, Object> videoPublishBody(String openId, String videoUrl, String caption,

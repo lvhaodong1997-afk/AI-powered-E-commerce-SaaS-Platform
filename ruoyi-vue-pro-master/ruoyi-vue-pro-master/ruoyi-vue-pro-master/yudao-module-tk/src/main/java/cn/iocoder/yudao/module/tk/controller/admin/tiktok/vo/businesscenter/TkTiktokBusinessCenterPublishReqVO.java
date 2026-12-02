@@ -24,6 +24,8 @@ public class TkTiktokBusinessCenterPublishReqVO {
     private Boolean draft;
     private String locationId;
     private String locationName;
+    @Schema(description = "Validate explicit post settings (new admin publish form)")
+    private Boolean validatePostSettings;
     private String privacyLevel;
     private Boolean disableComment;
     private Boolean disableDuet;

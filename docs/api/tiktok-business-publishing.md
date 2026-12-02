@@ -26,6 +26,12 @@
 
 `PUBLISH` 可传 `options`：共同参数 `draft`、`hashtags`、`locationId`、`locationName`、`disableComment`；仅视频 `isAiGenerated`、`disableDuet`、`disableStitch`、`thumbnailOffset` 或 `customThumbnailMediaId`；仅图文 `title`、`photoCoverIndex`（从 0 开始）、`privacyLevel`、`autoAddMusic`。自定义视频封面使用同一连接的 PHOTO `mediaId`。草稿需要 `video.upload`，`DRAFT_DELIVERED` 表示已送至草稿箱，不是公开发布成功。
 
+### 可见范围与作品互动
+
+先调用 `GET /connections/{id}/publish/settings`。`privacy_level_options` 是账号允许的范围，不是本次作品的默认值；`comment_disabled`、`duet_disabled`、`stitch_disabled` 表示账号限制，`max_video_post_duration_sec` 是只读上限。发布请求的 `disableComment`、`disableDuet`、`disableStitch` 为 `true` 时关闭，`false` 时允许，省略时不指定。账号限制禁止或未确认支持时，不应发送 `false`。
+
+管理后台直接发布图文必须明确选择 `privacyLevel`，并在提交时按当前账号重新校验；商务视频不读取 `privacyLevel`，仅开放评论、合拍和拼接选项。管理后台的草稿模式隐藏并不提交这些作品级选项。第三方 OpenAPI 保持兼容：图文省略 `privacyLevel` 时请求构建器仍使用 `PUBLIC_TO_EVERYONE`，新接入应在直接发布图文前让用户选择并显式传值；送草稿不等于发布。
+
 ```json
 {
   "connectionId": "bizconn_0123456789abcdef0123456789abcdef",
@@ -61,7 +67,7 @@ JSON 内必须有 `idempotencyKey`，可选同名请求头必须一致。一个�
 | GET | `/token-info` | `read` | 无 | 权限范围、Token 状态和到期时间，不返回凭据 |
 | GET | `/publish/ready-videos` | `publish` | `page`、`pageSize` | 已绑定系统成片 |
 | GET | `/publish/history` | `publish` | `page`、`pageSize` | 当前连接的发布和挂载任务历史 |
-| GET | `/publish/settings` | `read` | 无 | 账号隐私与发布设置 |
+| GET | `/publish/settings` | `read` | 无 | 只读账号发布限制：支持的可见范围、互动禁用标志和最长视频时长；不代表本次作品的选择 |
 | GET | `/publish/hashtags` | `read` | `keyword`*、`language` | 话题推荐 |
 | GET | `/publish/locations` | `read` | `query`* | 地点搜索 |
 | GET | `/videos` | `read` | `cursor`、`pageSize` | 作品列表与互动指标 |

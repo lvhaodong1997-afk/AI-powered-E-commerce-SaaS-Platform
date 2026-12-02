@@ -201,13 +201,32 @@
               <el-checkbox v-model="publishForm.isAiGenerated" class="ml-16px" v-if="publishForm.mediaType === 'VIDEO'">标记为 AI 生成</el-checkbox>
               <el-checkbox v-model="publishForm.autoAddMusic" class="ml-16px" v-if="publishForm.mediaType === 'PHOTO'">自动配乐</el-checkbox>
             </el-form-item>
+            <template v-if="!publishForm.draft">
+              <el-form-item label="作品可见范围" :required="publishForm.mediaType === 'PHOTO'">
+                <el-select v-if="publishForm.mediaType === 'PHOTO'" v-model="postChoices.privacyLevel" clearable
+                  :loading="settingsLoading" :disabled="!postOptions.privacyLevels.length" placeholder="选择可见范围" class="!w-220px">
+                  <el-option v-for="level in postOptions.privacyLevels" :key="level" :label="PRIVACY_LABELS[level]" :value="level" />
+                </el-select>
+                <span v-else>所有人（公开视频）</span>
+              </el-form-item>
+              <el-form-item label="作品互动">
+                <el-checkbox v-model="postChoices.comment" :disabled="settingsLoading || !postOptions.comment">允许评论</el-checkbox>
+                <template v-if="publishForm.mediaType === 'VIDEO'">
+                  <el-checkbox v-model="postChoices.duet" :disabled="settingsLoading || !postOptions.duet">允许合拍</el-checkbox>
+                  <el-checkbox v-model="postChoices.stitch" :disabled="settingsLoading || !postOptions.stitch">允许拼接</el-checkbox>
+                </template>
+              </el-form-item>
+            </template>
+            <el-form-item v-if="settingsError">
+              <span class="official-error" role="status">未能获取账号发布限制，请刷新后重试。</span>
+            </el-form-item>
             <el-form-item>
-              <el-button type="primary" :loading="publishing" :disabled="!accountId" @click="submitPublish" v-hasPermi="['tk:business-publish-center:create']">开始发布</el-button>
-              <el-button @click="loadSettings" :disabled="!accountId">查看隐私设置</el-button>
+              <el-button type="primary" :loading="publishing" :disabled="!accountId || (!publishForm.draft && (!settingsReady || settingsLoading))" @click="submitPublish" v-hasPermi="['tk:business-publish-center:create']">开始发布</el-button>
+              <el-button @click="loadSettings" :loading="settingsLoading" :disabled="!accountId">刷新账号限制</el-button>
             </el-form-item>
           </el-form>
           <el-card v-if="videoSettings" shadow="never" class="mt-12px">
-            <template #header>隐私与互动设置</template>
+            <template #header>账号隐私与互动限制</template>
             <p v-if="settingsView.error" class="official-error">{{ settingsView.error }}</p>
             <el-descriptions v-if="settingsView.rows.length" :column="1" border size="small">
               <el-descriptions-item v-for="item in settingsView.rows" :key="item.label" :label="item.label">{{ item.text }}</el-descriptions-item>
@@ -518,6 +537,12 @@ const locationKeyword = ref('')
 const locationOptions = ref<Array<{ id: string; name: string }>>([])
 const selectedLocation = ref<any>()
 const videoSettings = ref<any>()
+const settingsLoading = ref(false)
+const settingsError = ref(false)
+let settingsRequest = 0
+const postChoices = reactive({ privacyLevel: undefined as string | undefined, comment: false, duet: false, stitch: false })
+const postOptions = computed(() => centerPostOptions(videoSettings.value))
+const settingsReady = computed(() => postOptions.value.ready)
 const publishRecords = ref<TkBusinessCenterPublishVO[]>([])
 const recordLoading = ref(false)
 
@@ -743,9 +768,36 @@ function officialInfoText(row: { officialStatus?: string; officialMessage?: stri
 }
 
 function formatPrivacy(value: any) {
-  const levels = Array.isArray(value) ? value : String(value ?? '').split(/[,;，；]/)
-  return levels.map((item) => String(item ?? '').trim()).filter(Boolean)
+  return privacyLevelValues(value)
     .map((level) => PRIVACY_LABELS[level] || level).join('、') || '—'
+}
+
+function privacyLevelValues(value: unknown): string[] {
+  const levels = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,;，；]/) : []
+  return levels.map((item) => String(item ?? '').trim()).filter(Boolean)
+}
+
+function centerPostOptions(payload: any) {
+  const data = officialPayloadData(payload)
+  const ready = Boolean(data && typeof data === 'object' && !Array.isArray(data) && !officialError(payload))
+  const allowed = (value: unknown) => value === false || value === 'false'
+  return {
+    ready,
+    privacyLevels: ready ? [...new Set(privacyLevelValues(data.privacy_level_options))]
+      .filter((level) => Object.prototype.hasOwnProperty.call(PRIVACY_LABELS, level)) : [],
+    comment: ready && allowed(data.comment_disabled),
+    duet: ready && allowed(data.duet_disabled),
+    stitch: ready && allowed(data.stitch_disabled)
+  }
+}
+
+function centerPostPayload(mediaType: string | undefined, draft: boolean | undefined, choices: typeof postChoices,
+  options: ReturnType<typeof centerPostOptions>): Partial<TkBusinessCenterPublishReq> {
+  if (draft) return {}
+  const disableComment = !(options.comment && choices.comment)
+  if (mediaType === 'PHOTO') return { validatePostSettings: true, privacyLevel: choices.privacyLevel, disableComment }
+  return { validatePostSettings: true, disableComment, disableDuet: !(options.duet && choices.duet),
+    disableStitch: !(options.stitch && choices.stitch) }
 }
 
 function splitScopes(raw: any): string[] {
@@ -1137,8 +1189,27 @@ function toggleHashtag(tag: string) {
 }
 
 async function loadSettings() {
-  if (!accountId.value) return
-  videoSettings.value = await TkBusinessPublishCenterApi.getVideoSettings(accountId.value)
+  const id = accountId.value
+  if (!id) return
+  const requestId = ++settingsRequest
+  settingsLoading.value = true
+  settingsError.value = false
+  try {
+    const data = await TkBusinessPublishCenterApi.getVideoSettings(id)
+    if (requestId !== settingsRequest || id !== accountId.value) return
+    videoSettings.value = data
+    settingsError.value = !settingsReady.value
+    if (!postOptions.value.privacyLevels.includes(postChoices.privacyLevel || '')) postChoices.privacyLevel = undefined
+    if (!postOptions.value.comment) postChoices.comment = false
+    if (!postOptions.value.duet) postChoices.duet = false
+    if (!postOptions.value.stitch) postChoices.stitch = false
+  } catch {
+    if (requestId !== settingsRequest || id !== accountId.value) return
+    videoSettings.value = undefined
+    settingsError.value = true
+  } finally {
+    if (requestId === settingsRequest) settingsLoading.value = false
+  }
 }
 
 async function submitPublish() {
@@ -1146,10 +1217,17 @@ async function submitPublish() {
     message.warning('请先选择商务账号')
     return
   }
+  if (!publishForm.draft && (!settingsReady.value || settingsLoading.value)) return
+  if (publishForm.mediaType === 'PHOTO' && !publishForm.draft
+    && !postOptions.value.privacyLevels.includes(postChoices.privacyLevel || '')) {
+    message.warning('请选择本次图文作品的可见范围')
+    return
+  }
   publishForm.businessAccountId = accountId.value
   publishing.value = true
   try {
-    const payload: TkBusinessCenterPublishReq = { ...publishForm, businessAccountId: accountId.value }
+    const payload: TkBusinessCenterPublishReq = { ...publishForm, businessAccountId: accountId.value,
+      ...centerPostPayload(publishForm.mediaType, publishForm.draft, postChoices, postOptions.value) }
     if (payload.mediaType === 'VIDEO' && videoSource.value !== 'ready') {
       payload.generationTaskId = undefined
     }
@@ -1456,8 +1534,19 @@ async function refreshTtoPublish(id: string) {
   }
 }
 
-watch([accountId, activeTab], () => {
-  if (activeTab.value === 'tto') void loadTtoHistory().catch(() => {})
+watch([accountId, () => publishForm.mediaType, () => publishForm.draft], () => {
+  Object.assign(postChoices, { privacyLevel: undefined, comment: false, duet: false, stitch: false })
+}, { flush: 'sync' })
+
+watch([accountId, activeTab], ([id, tab], [previousId]) => {
+  if (id !== previousId) {
+    settingsRequest++
+    videoSettings.value = undefined
+    settingsLoading.value = false
+    settingsError.value = false
+  }
+  if (tab === 'publish' && id && !settingsReady.value && !settingsLoading.value) void loadSettings()
+  if (tab === 'tto') void loadTtoHistory().catch(() => {})
 })
 
 onMounted(() => {

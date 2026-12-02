@@ -18,7 +18,7 @@ const rows = [
   ['GET', 'token-info', read, '权限范围、Token 状态和到期时间，不返回凭据'],
   ['GET', 'publish/ready-videos', publish, '已绑定系统成片', page],
   ['GET', 'publish/history', publish, '当前连接的发布和挂载任务历史', page],
-  ['GET', 'publish/settings', read, '账号隐私与发布设置'],
+  ['GET', 'publish/settings', read, '只读账号发布限制：支持的可见范围、互动禁用标志和最长视频时长；不代表本次作品的选择'],
   ['GET', 'publish/hashtags', read, '话题推荐', ['keyword!', 'language']],
   ['GET', 'publish/locations', read, '地点搜索', ['query!']],
   ['GET', 'videos', read, '作品列表与互动指标', cursor],
@@ -81,7 +81,7 @@ const object = fields => {
   const required = parsed.filter(p => p.required).map(p => p.name)
   return { type: 'object', properties: Object.fromEntries(parsed.map(p => [p.name, p.schema])), ...(required.length ? { required } : {}) }
 }
-spec.info.version = '2.5.0'
+spec.info.version = '2.5.1'
 parameters.BusinessConnection = { name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^bizconn_[0-9a-f]{32}$' } }
 schemas.BusinessOAuthSession = { type: 'object', properties: {
   sessionId: { type: 'string' }, kind: { type: 'string', enum: ['ORGANIC', 'BRAND_TCM'] },
@@ -143,6 +143,12 @@ Object.assign(schemas.BusinessPublishOptions.properties, {
   hashtags: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 100 } },
   title: { type: 'string', maxLength: 200 }, locationName: { type: 'string', maxLength: 200 }
 })
+Object.assign(schemas.BusinessPublishOptions.properties.privacyLevel, {
+  description: '仅适用于图文。直接发布前请让用户明确选择 GET /connections/{id}/publish/settings 返回的可用范围。旧调用省略时仍使用 PUBLIC_TO_EVERYONE。视频不读取此字段。后台发布页要求图文明确选择，草稿页不展示作品级选择。'
+})
+for (const [field, media] of [['disableComment', '图文和视频'], ['disableDuet', '仅视频'], ['disableStitch', '仅视频']]) {
+  schemas.BusinessPublishOptions.properties[field].description = `${media}。true 为关闭，false 为允许（仅账号支持时使用），省略表示未指定。请先查询账号限制。`
+}
 if (schemas.BusinessTask?.properties.state?.enum && !schemas.BusinessTask.properties.state.enum.includes('DRAFT_DELIVERED')) {
   schemas.BusinessTask.properties.state.enum.push('DRAFT_DELIVERED')
 }

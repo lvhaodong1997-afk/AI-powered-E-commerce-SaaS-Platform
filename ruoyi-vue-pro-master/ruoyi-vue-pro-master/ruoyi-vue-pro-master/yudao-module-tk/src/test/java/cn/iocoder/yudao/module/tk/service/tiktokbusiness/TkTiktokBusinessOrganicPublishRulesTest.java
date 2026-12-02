@@ -11,6 +11,32 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TkTiktokBusinessOrganicPublishRulesTest {
 
+    @Test
+    void validatesExplicitPhotoPrivacyAgainstTheCurrentAccount() {
+        Map<String, Object> settings = java.util.Collections.singletonMap("privacy_level_options",
+                "PUBLIC_TO_EVERYONE; SELF_ONLY");
+        assertThrows(IllegalArgumentException.class, () -> TkTiktokBusinessOrganicPublishRules
+                .validateCenterPostSettings("PHOTO", null, null, null, null, settings));
+        assertThrows(IllegalArgumentException.class, () -> TkTiktokBusinessOrganicPublishRules
+                .validateCenterPostSettings("PHOTO", "MUTUAL_FOLLOW_FRIENDS", null, null, null, settings));
+        assertDoesNotThrow(() -> TkTiktokBusinessOrganicPublishRules
+                .validateCenterPostSettings("PHOTO", "SELF_ONLY", null, null, null, settings));
+    }
+
+    @Test
+    void blocksEnablingUnavailableInteractionsButAllowsTurningThemOff() {
+        Map<String, Object> settings = java.util.Collections.singletonMap("comment_disabled", true);
+        assertThrows(IllegalArgumentException.class, () -> TkTiktokBusinessOrganicPublishRules
+                .validateCenterPostSettings("VIDEO", null, false, null, null, settings));
+        assertThrows(IllegalArgumentException.class, () -> TkTiktokBusinessOrganicPublishRules
+                .validateCenterPostSettings("VIDEO", null, true, false, null, settings));
+        assertDoesNotThrow(() -> TkTiktokBusinessOrganicPublishRules
+                .validateCenterPostSettings("VIDEO", null, true, true, true, settings));
+        assertDoesNotThrow(() -> TkTiktokBusinessOrganicPublishRules.validateCenterPostSettings(
+                "PHOTO", "SELF_ONLY", false, null, null,
+                Map.of("comment_disabled", "false", "privacy_level_options", java.util.List.of("SELF_ONLY"))));
+    }
+
     private static final String DOMAIN = "https://tkpublish.fnn.net.cn";
     private static final String OSS = "tk-video-create.oss-cn-beijing.aliyuncs.com";
 

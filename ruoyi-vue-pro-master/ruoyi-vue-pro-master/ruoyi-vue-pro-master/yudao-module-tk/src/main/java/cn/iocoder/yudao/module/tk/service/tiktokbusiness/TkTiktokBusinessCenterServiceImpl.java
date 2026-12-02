@@ -41,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -260,9 +261,24 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         boolean draft = Boolean.TRUE.equals(reqVO.getDraft());
         String caption = TkTiktokBusinessOrganicPublishRules.mergeCaption(reqVO.getCaption(), reqVO.getHashtags());
         try {
+            boolean photo = "PHOTO".equals(mediaType);
+            boolean video = "VIDEO".equals(mediaType);
+            if (!draft && Boolean.TRUE.equals(reqVO.getValidatePostSettings()) && (photo || video)) {
+                Map<?, ?> settings = Collections.emptyMap();
+                if ((photo && StrUtil.isNotBlank(reqVO.getPrivacyLevel()))
+                        || Boolean.FALSE.equals(reqVO.getDisableComment())
+                        || (video && (Boolean.FALSE.equals(reqVO.getDisableDuet()) || Boolean.FALSE.equals(reqVO.getDisableStitch())))) {
+                    Object data = officialData(getVideoSettings(ctx));
+                    if (data instanceof Map) {
+                        settings = (Map<?, ?>) data;
+                    }
+                }
+                TkTiktokBusinessOrganicPublishRules.validateCenterPostSettings(mediaType, reqVO.getPrivacyLevel(),
+                        reqVO.getDisableComment(), reqVO.getDisableDuet(), reqVO.getDisableStitch(), settings);
+            }
             JsonNode official;
             List<String> mediaUrls = new ArrayList<>();
-            if ("PHOTO".equals(mediaType)) {
+            if (photo) {
                 List<String> images = resolvePhotoUrls(reqVO);
                 Map<String, Object> body = TkTiktokBusinessOrganicPublishRules.photoPublishBody(
                         ctx.openId, images, reqVO.getPhotoCoverIndex(), reqVO.getTitle(), caption, draft,
@@ -270,7 +286,7 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
                         reqVO.getDisableComment(), reqVO.getAutoAddMusic());
                 official = apiClient.publishPhoto(ctx.accessToken, body);
                 mediaUrls.addAll(images);
-            } else if ("VIDEO".equals(mediaType)) {
+            } else if (video) {
                 String videoUrl = resolveVideoUrl(reqVO);
                 String thumb = StrUtil.isBlank(reqVO.getCustomThumbnailUrl()) ? null
                         : ensureVerifiedPublishUrl(reqVO.getCustomThumbnailUrl(), currentTenantId(), currentCompanyId());

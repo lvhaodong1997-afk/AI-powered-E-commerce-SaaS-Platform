@@ -13,6 +13,7 @@ export interface TkBusinessCenterPublishReq {
   draft?: boolean
   locationId?: string
   locationName?: string
+  validatePostSettings?: boolean
   privacyLevel?: string
   disableComment?: boolean
   disableDuet?: boolean
