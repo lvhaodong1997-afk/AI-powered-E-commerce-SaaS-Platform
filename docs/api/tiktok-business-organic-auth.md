@@ -1,5 +1,7 @@
 # TikTok API for Business (Organic) authorization, official invite links, and attach-at-publish
 
+Business Publishing Center now supports submitting and tracking attach-at-publish without leaving the page. The existing Video Publishing Center entry remains available. Partner endpoints and their open-access boundaries are documented in [TikTok Business OpenAPI](tiktok-business-publishing.md).
+
 This document covers Business Organic authorization, brand TCM authorization, official invite-link retrieval, creator campaign join, and the branch-only 「发布并挂载」 path.
 
 It does **not** change Content Posting auth or inbox/direct publish. No SQL in this change set was executed against any live database. This feature branch must **not** be pushed or deployed until a normal viewer can tap Watch Now.

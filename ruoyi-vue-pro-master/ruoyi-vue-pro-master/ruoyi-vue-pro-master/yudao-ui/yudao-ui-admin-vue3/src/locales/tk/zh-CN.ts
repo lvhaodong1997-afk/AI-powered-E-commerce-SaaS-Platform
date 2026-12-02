@@ -465,6 +465,8 @@ export const tkZhCN: Record<string, string> = {
   'openApi.permission.xPublish': 'X 发布',
   'openApi.permission.youtubeAuth': 'YouTube 授权',
   'openApi.permission.youtubePublish': 'YouTube 发布',
+  'openApi.permission.tiktokBusinessAuth': 'TikTok 商务授权查询',
+  'openApi.permission.tiktokBusinessPublish': 'TikTok 商务发布与挂载',
   'openApi.credential.title': '一次性凭证',
   'openApi.credential.warning': '请立即保存凭证。关闭此窗口后，系统不会再次展示明文密钥。',
   'openApi.credential.clientId': '调用方 ID',

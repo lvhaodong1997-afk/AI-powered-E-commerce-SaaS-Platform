@@ -9,6 +9,9 @@ import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.businesscenter.TkTi
 import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.businesscenter.TkTiktokBusinessCenterReadyVideoRespVO;
 import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.businesscenter.TkTiktokBusinessCenterTtoPrerequisiteVO;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokBusinessCenterService;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService;
+import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiException;
+import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,6 +34,36 @@ public class TkTiktokBusinessCenterController {
 
     @Resource
     private TkTiktokBusinessCenterService businessCenterService;
+    @Resource
+    private TkBusinessSubmissionService submissions;
+
+    @PostMapping("/tto/publish")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
+    @ApiAccessLog(enable = false)
+    public CommonResult<TkBusinessSubmissionService.Task> submitTtoPublish(
+            @Valid @RequestBody TkBusinessSubmissionService.AdminRequest request) {
+        return submissionResult(() -> submissions.submitAdmin(request));
+    }
+
+    @GetMapping("/tto/publish")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:query')")
+    public CommonResult<List<TkBusinessSubmissionService.Task>> listTtoPublishes(@RequestParam("businessAccountId") long accountId) {
+        return submissionResult(() -> submissions.listAdmin(accountId));
+    }
+
+    @GetMapping("/tto/publish/{id}/status")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:query')")
+    public CommonResult<TkBusinessSubmissionService.Task> pollTtoPublish(@PathVariable("id") String id) {
+        return submissionResult(() -> submissions.pollAdmin(id));
+    }
+
+    private static <T> CommonResult<T> submissionResult(java.util.function.Supplier<T> supplier) {
+        try {
+            return success(supplier.get());
+        } catch (TkOpenApiException ex) {
+            return CommonResult.error(ex.getHttpStatus(), ex.getMessage());
+        }
+    }
 
     @GetMapping("/accounts/{id}/profile")
     @Operation(summary = "获取商务账号资料（GET /business/get/）")

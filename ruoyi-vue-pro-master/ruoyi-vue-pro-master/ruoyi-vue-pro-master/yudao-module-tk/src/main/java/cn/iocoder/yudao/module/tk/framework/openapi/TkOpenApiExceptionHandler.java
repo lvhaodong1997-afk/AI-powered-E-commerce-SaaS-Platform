@@ -15,7 +15,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice(basePackages = {"cn.iocoder.yudao.module.tk.controller.open.tiktok",
         "cn.iocoder.yudao.module.tk.controller.open.x", "cn.iocoder.yudao.module.tk.controller.open.youtube",
-        "cn.iocoder.yudao.module.tk.controller.open.meta"})
+        "cn.iocoder.yudao.module.tk.controller.open.meta", "cn.iocoder.yudao.module.tk.controller.open.business"})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @Slf4j
 public class TkOpenApiExceptionHandler {

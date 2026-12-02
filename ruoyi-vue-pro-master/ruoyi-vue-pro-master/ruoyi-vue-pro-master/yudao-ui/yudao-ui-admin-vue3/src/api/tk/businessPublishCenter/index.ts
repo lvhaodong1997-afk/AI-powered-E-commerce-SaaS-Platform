@@ -59,6 +59,18 @@ export interface TkBusinessCenterTtoPrerequisiteVO {
 
 const BASE = '/tk/tiktok-business-center'
 
+export interface TkBusinessAttachTask {
+  id: string
+  state: string
+  joinStatus?: string
+  publishStatus?: string
+  associationStatus?: string
+  watchNowStatus?: string
+  postIds?: string
+  error?: string
+  createdAt?: string
+}
+
 export const TkBusinessPublishCenterApi = {
   getProfile: async (id: number) => {
     return await request.get({ url: `${BASE}/accounts/${id}/profile` })
@@ -159,6 +171,12 @@ export const TkBusinessPublishCenterApi = {
   getTtoPrerequisites: async () => {
     return await request.get<TkBusinessCenterTtoPrerequisiteVO>({ url: `${BASE}/tto/prerequisites` })
   },
+  submitTtoPublish: (data: { businessAccountId: number; officialInviteLink: string; generationTaskId?: number; videoUrl?: string; caption?: string; idempotencyKey: string }) =>
+    request.post<TkBusinessAttachTask>({ url: `${BASE}/tto/publish`, data, timeout: 120000 }),
+  listTtoPublishes: (businessAccountId: number) =>
+    request.get<TkBusinessAttachTask[]>({ url: `${BASE}/tto/publish`, params: { businessAccountId } }),
+  pollTtoPublish: (id: string) =>
+    request.get<TkBusinessAttachTask>({ url: `${BASE}/tto/publish/${id}/status` }),
   joinCampaign: async (businessAccountId: number, inviteLink: string) => {
     return await request.post({ url: `${BASE}/tto/join`, params: { businessAccountId, inviteLink } })
   },

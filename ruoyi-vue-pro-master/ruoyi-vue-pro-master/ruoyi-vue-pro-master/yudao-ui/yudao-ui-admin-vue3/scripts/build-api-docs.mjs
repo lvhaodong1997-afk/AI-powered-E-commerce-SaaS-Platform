@@ -35,6 +35,12 @@ const guides = [
     file: 'tiktok-integration.md'
   },
   {
+    id: 'tiktok-business-publishing',
+    title: 'TikTok 商务发布接入',
+    hint: '工作区账号、媒体、TikTok One 发布与已有作品关联',
+    file: 'tiktok-business-publishing.md'
+  },
+  {
     id: 'youtube-publishing',
     title: 'YouTube 发布接入',
     hint: '频道授权、视频上传、异步发布与重试',

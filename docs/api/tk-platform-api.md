@@ -22,6 +22,7 @@
 | --- | --- | --- | --- |
 | TikTok 账号授权（浏览器 / 二维码 / 托管页） | `/tk/open/v1/tiktok/auth/**` | HMAC 签名 | 已实现 |
 | YouTube 频道授权、视频上传、发布、查询与安全重试 | `/admin-api/tk/open/v1/youtube/**` | HMAC 签名 + 已签名的 `workspaceId` | 见 [YouTube 接入指南](youtube-publishing.md) |
+| TikTok 商务纯发布、TikTok One 发布并挂载、已有作品关联 | `/admin-api/tk/open/v1/tiktok-business/**` | HMAC 签名 + 工作区绑定 | 需单独开通，见 [商务发布接入](tiktok-business-publishing.md) |
 | Facebook Page 文字、单图、Reels；Instagram 专业账号单图、Reels | `/admin-api/tk/open/v1/{facebook,instagram}/**` | HMAC 签名 + 必填 `workspaceId` | 默认关闭，见 [Meta 接入指南](meta-publishing.md) |
 | TikTok 账号连接查询、资料刷新、解绑 | `/tk/open/v1/tiktok/connections/**` | HMAC 签名 | 已实现 |
 | 视频/图片上传（OSS 直传 / 分片，图片异步转 JPEG） | `/tk/open/v1/tiktok/media/**` | HMAC 签名 | 已实现，省略 mediaType 默认 VIDEO |

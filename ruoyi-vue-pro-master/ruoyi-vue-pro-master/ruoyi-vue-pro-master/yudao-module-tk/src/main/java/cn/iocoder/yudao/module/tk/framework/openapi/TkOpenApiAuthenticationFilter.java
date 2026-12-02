@@ -21,6 +21,7 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
     private static final String YOUTUBE = "/admin-api/tk/open/v1/youtube/";
     private static final String FACEBOOK = "/admin-api/tk/open/v1/facebook/";
     private static final String INSTAGRAM = "/admin-api/tk/open/v1/instagram/";
+    private static final String BUSINESS = "/admin-api/tk/open/v1/tiktok-business/";
 
     public static final String HEADER_CLIENT_ID = "X-TK-Client-Id";
     public static final String HEADER_TIMESTAMP = "X-TK-Timestamp";
@@ -43,6 +44,7 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String uri = request.getRequestURI();
+        if (uri != null && uri.startsWith(BUSINESS)) return "OPTIONS".equalsIgnoreCase(request.getMethod());
         if (uri != null && (uri.startsWith(FACEBOOK) || uri.startsWith(INSTAGRAM))) {
             return "OPTIONS".equals(request.getMethod()) || (("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))
                     && uri.matches("/admin-api/tk/open/v1/(facebook|instagram)/provider-media/metatask_[0-9a-f]{32}"));
@@ -162,6 +164,10 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private String requiredPermission(String uri) {
+        if (uri.startsWith(BUSINESS)) {
+            String suffix = uri.substring(BUSINESS.length());
+            return suffix.startsWith("auth/") || "connections".equals(suffix) ? "tiktok-business.auth" : "tiktok-business.publish";
+        }
         if (uri.startsWith(FACEBOOK) || uri.startsWith(INSTAGRAM)) {
             String platform = uri.startsWith(FACEBOOK) ? "facebook" : "instagram";
             String suffix = uri.substring(uri.startsWith(FACEBOOK) ? FACEBOOK.length() : INSTAGRAM.length());

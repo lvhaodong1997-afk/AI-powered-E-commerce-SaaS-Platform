@@ -479,6 +479,8 @@ export const tkEn: Record<string, string> = {
   'openApi.permission.xPublish': 'X publishing',
   'openApi.permission.youtubeAuth': 'YouTube authorization',
   'openApi.permission.youtubePublish': 'YouTube publishing',
+  'openApi.permission.tiktokBusinessAuth': 'TikTok Business authorization status',
+  'openApi.permission.tiktokBusinessPublish': 'TikTok Business publishing and campaign linking',
   'openApi.credential.title': 'One-time credentials',
   'openApi.credential.warning':
     'Save these credentials now. Plaintext secrets will not be shown again after this window is closed.',

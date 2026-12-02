@@ -454,6 +454,8 @@
           <el-checkbox label="x.publish">{{ tt('openApi.permission.xPublish') }}</el-checkbox>
           <el-checkbox label="youtube.auth">{{ tt('openApi.permission.youtubeAuth') }}</el-checkbox>
           <el-checkbox label="youtube.publish">{{ tt('openApi.permission.youtubePublish') }}</el-checkbox>
+          <el-checkbox label="tiktok-business.auth">{{ tt('openApi.permission.tiktokBusinessAuth') }}</el-checkbox>
+          <el-checkbox label="tiktok-business.publish">{{ tt('openApi.permission.tiktokBusinessPublish') }}</el-checkbox>
         </el-checkbox-group>
         <div v-if="unknownPermissions.length" class="mt-8px text-13px">
           <span>{{ tt('openApi.form.unknownPermissions') }}：</span>
@@ -1029,7 +1031,8 @@ const refreshActiveTab = () => {
   return getEventList()
 }
 
-const KNOWN_PERMISSIONS = ['auth', 'media', 'publish', 'x.auth', 'x.publish', 'youtube.auth', 'youtube.publish']
+const KNOWN_PERMISSIONS = ['auth', 'media', 'publish', 'x.auth', 'x.publish', 'youtube.auth', 'youtube.publish',
+  'tiktok-business.auth', 'tiktok-business.publish']
 
 const permissionList = (value?: string) =>
   (value || '')
@@ -1070,7 +1073,9 @@ const permissionLabel = (value: string) => {
     'x.auth': tt('openApi.permission.xAuth'),
     'x.publish': tt('openApi.permission.xPublish'),
     'youtube.auth': tt('openApi.permission.youtubeAuth'),
-    'youtube.publish': tt('openApi.permission.youtubePublish')
+    'youtube.publish': tt('openApi.permission.youtubePublish'),
+    'tiktok-business.auth': tt('openApi.permission.tiktokBusinessAuth'),
+    'tiktok-business.publish': tt('openApi.permission.tiktokBusinessPublish')
   }
   return labels[value] || value
 }

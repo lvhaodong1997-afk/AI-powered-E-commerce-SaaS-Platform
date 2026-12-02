@@ -246,7 +246,7 @@
 
         <el-tab-pane label="作品与数据" name="videos">
           <div class="toolbar">
-            <el-button type="primary" :disabled="!accountId" @click="loadVideos">拉取作品列表</el-button>
+            <el-button type="primary" :disabled="!accountId" @click="loadVideos()">拉取作品列表</el-button>
             <span class="muted">只展示官方返回的播放、点赞、评论、分享等字段，不编造指标。</span>
           </div>
           <el-table :data="videos" v-loading="videoLoading" stripe>
@@ -385,7 +385,6 @@
           <el-alert :type="ttoReady ? 'success' : 'warning'" :closable="false" class="mb-12px">
             <div>{{ ttoHint }}</div>
           </el-alert>
-          <p class="muted">达人加入活动、把已有视频挂到活动，使用官方商务接口完成。带邀请链接的「发布并挂载」仍保留在「视频发布中心」，本页不删除该入口。</p>
           <el-form label-width="130px" class="mt-12px">
             <el-form-item label="官方邀请链接">
               <el-input v-model="inviteLink" placeholder="粘贴官方邀请链接" />
@@ -398,9 +397,39 @@
               <el-button class="ml-8px" type="primary" :disabled="!accountId || !inviteLink || !ttoVideoId" @click="linkVideo" v-hasPermi="['tk:business-publish-center:create']">把视频挂到活动</el-button>
             </el-form-item>
             <el-form-item>
-              <el-button type="warning" @click="goAttachPublish">前往「视频发布中心」发布并挂载</el-button>
+              <el-radio-group v-model="ttoSource">
+                <el-radio-button label="READY">系统成片</el-radio-button>
+                <el-radio-button label="UPLOAD">本地上传</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="ttoSource === 'READY'" label="系统成片">
+              <el-select v-model="ttoGenerationId" filterable clearable placeholder="选择系统成片">
+                <el-option v-for="item in readyVideos" :key="item.generationTaskId" :label="readyLabel(item)" :value="item.generationTaskId" :disabled="!item.publicUrl" />
+              </el-select>
+            </el-form-item>
+            <el-form-item v-else label="本地视频">
+              <el-upload :show-file-list="false" :http-request="uploadTtoVideo" accept=".mp4,.mov,.webm">
+                <el-button :loading="ttoUploading"><Icon icon="ep:upload" class="mr-4px" />选择视频</el-button>
+              </el-upload>
+              <span class="ml-8px">{{ ttoFileName }}</span>
+            </el-form-item>
+            <el-form-item label="视频文案">
+              <el-input v-model="ttoCaption" type="textarea" maxlength="4000" :rows="2" />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="ttoSubmitting" :disabled="!accountId || !inviteLink.trim() || ttoUploading || (ttoSource === 'READY' ? !ttoGenerationId : !ttoUploadedUrl)" @click="submitTtoPublish" v-hasPermi="['tk:business-publish-center:create']">发布并挂载</el-button>
             </el-form-item>
           </el-form>
+          <el-table :data="ttoHistory" v-loading="ttoHistoryLoading" empty-text="暂无发布并挂载记录">
+            <el-table-column prop="createdAt" label="提交时间" min-width="160" />
+            <el-table-column label="达人加入" min-width="100"><template #default="{ row }">{{ ttoStateLabel(row.joinStatus) }}</template></el-table-column>
+            <el-table-column label="发布状态" min-width="120"><template #default="{ row }">{{ ttoStateLabel(row.publishStatus || row.state) }}</template></el-table-column>
+            <el-table-column label="项目关联" min-width="100"><template #default="{ row }">{{ ttoStateLabel(row.associationStatus) }}</template></el-table-column>
+            <el-table-column label="Watch Now" min-width="105"><template #default="{ row }">{{ ttoStateLabel(row.watchNowStatus) }}</template></el-table-column>
+            <el-table-column prop="postIds" label="作品 ID" min-width="150" show-overflow-tooltip />
+            <el-table-column prop="error" label="异常" min-width="150" show-overflow-tooltip />
+            <el-table-column label="操作" width="96"><template #default="{ row }"><el-button link type="primary" :loading="ttoRefreshing === row.id" :disabled="!['IN_FLIGHT', 'PROCESSING'].includes(row.state)" @click="refreshTtoPublish(row.id)"><Icon icon="ep:refresh" />刷新</el-button></template></el-table-column>
+          </el-table>
           <el-card v-if="ttoResult" shadow="never" class="mt-12px">
             <template #header>TikTok One 结果</template>
             <p v-if="ttoView.error" class="official-error">{{ ttoView.error }}</p>
@@ -437,8 +466,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { useMessage } from '@/hooks/web/useMessage'
 import { formatTimestamp } from '@/utils/formatTime'
@@ -451,14 +479,14 @@ import {
   type TkBusinessCenterPublishReq,
   type TkBusinessCenterPublishVO,
   type TkBusinessCenterReadyVideoVO,
-  type TkBusinessCenterTtoPrerequisiteVO
+  type TkBusinessCenterTtoPrerequisiteVO,
+  type TkBusinessAttachTask
 } from '@/api/tk/businessPublishCenter'
 import { Qrcode } from '@/components/Qrcode'
 
 defineOptions({ name: 'TkBusinessPublishCenter' })
 
 const message = useMessage()
-const router = useRouter()
 const activeTab = ref('account')
 const accountId = ref<number>()
 const accounts = ref<TkTiktokBusinessAccountVO[]>([])
@@ -470,7 +498,7 @@ const insightRange = ref<string[]>()
 const authQrVisible = ref(false)
 const authAuthorizeUrl = ref('')
 
-const publishForm = reactive<TkBusinessCenterPublishReq & { photoImages: string[] }>({
+const publishForm = reactive<TkBusinessCenterPublishReq & { photoImages: string[]; hashtags: string[] }>({
   businessAccountId: 0,
   mediaType: 'VIDEO',
   photoImages: [],
@@ -516,6 +544,17 @@ const sparkRecommendKeys = ref<string[]>([])
 const ttoInfo = ref<TkBusinessCenterTtoPrerequisiteVO>()
 const inviteLink = ref('')
 const ttoVideoId = ref('')
+const ttoSource = ref<'READY' | 'UPLOAD'>('READY')
+const ttoGenerationId = ref<number>()
+const ttoUploadedUrl = ref('')
+const ttoFileName = ref('')
+const ttoCaption = ref('')
+const ttoSubmitting = ref(false)
+const ttoUploading = ref(false)
+const ttoHistory = ref<TkBusinessAttachTask[]>([])
+const ttoHistoryLoading = ref(false)
+const ttoRefreshing = ref('')
+let ttoHistoryRequest = 0
 const ttoResult = ref<any>()
 
 const ttoReady = computed(() => !!ttoInfo.value?.officialInviteReady)
@@ -894,14 +933,6 @@ function accountLabel(item: TkTiktokBusinessAccountVO) {
 function readyLabel(item: TkBusinessCenterReadyVideoVO) {
   const title = item.title || `成片 #${item.generationTaskId}`
   return item.publicUrl ? title : `${title}（地址不在已验证域名，不可直接发布）`
-}
-
-function pretty(value: any) {
-  try {
-    return JSON.stringify(value, null, 2)
-  } catch {
-    return String(value)
-  }
 }
 
 function officialList(payload: any, keys: string[]): any[] {
@@ -1353,9 +1384,80 @@ async function linkVideo() {
   message.success('已提交把视频挂到活动')
 }
 
-function goAttachPublish() {
-  router.push({ name: 'TkVideoPublishCenter' })
+function ttoStateLabel(state?: string) {
+  const labels: Record<string, string> = { IN_FLIGHT: '提交中', PROCESSING: '处理中', PUBLISH_COMPLETE: '已发布',
+    FAILED: '失败', JOIN_FAILED: '加入失败', JOINED: '已加入', UNKNOWN: '结果待核对',
+    NOT_VERIFIED: '未验证', CONFIRMED: '已确认', SUBMITTED: '已受理', PROCESSING_DOWNLOAD: '下载中' }
+  return state ? labels[state] || state : '-'
 }
+
+async function uploadTtoVideo(option: { file: File }) {
+  ttoUploading.value = true
+  ttoUploadedUrl.value = ''
+  ttoFileName.value = ''
+  try {
+    const form = new FormData()
+    form.append('file', option.file)
+    const media = await TkBusinessPublishCenterApi.uploadMedia(form)
+    ttoUploadedUrl.value = media.url
+    ttoFileName.value = option.file.name
+  } finally {
+    ttoUploading.value = false
+  }
+}
+
+async function loadTtoHistory() {
+  const requestId = ++ttoHistoryRequest
+  const selected = accountId.value
+  ttoHistory.value = []
+  ttoHistoryLoading.value = Boolean(selected)
+  if (!selected) return
+  try {
+    const rows = await TkBusinessPublishCenterApi.listTtoPublishes(selected)
+    if (requestId === ttoHistoryRequest) ttoHistory.value = rows || []
+  } finally {
+    if (requestId === ttoHistoryRequest) ttoHistoryLoading.value = false
+  }
+}
+
+async function submitTtoPublish() {
+  const selected = accountId.value
+  if (!selected || ttoSubmitting.value) return
+  const input = { businessAccountId: selected, officialInviteLink: inviteLink.value.trim(), caption: ttoCaption.value.trim(),
+    generationTaskId: ttoSource.value === 'READY' ? ttoGenerationId.value : undefined,
+    videoUrl: ttoSource.value === 'UPLOAD' ? ttoUploadedUrl.value : undefined }
+  if (!input.officialInviteLink || (!input.generationTaskId && !input.videoUrl)) return
+  const signature = JSON.stringify(input)
+  await ElMessageBox.confirm('确认将此视频公开发布并提交到 TikTok One 活动？', '发布并挂载', { type: 'warning' })
+  if (ttoSubmitting.value || accountId.value !== selected) return
+  ttoSubmitting.value = true
+  try {
+    const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(signature))
+    const idempotencyKey = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const result = await TkBusinessPublishCenterApi.submitTtoPublish({ ...input, idempotencyKey })
+    if (result.state === 'UNKNOWN') message.warning('TikTok 受理结果待核对，请勿重复发布')
+    else if (result.state === 'FAILED') message.warning(result.error || '发布未成功')
+    else message.success('已提交发布任务')
+    await loadTtoHistory()
+  } finally {
+    ttoSubmitting.value = false
+  }
+}
+
+async function refreshTtoPublish(id: string) {
+  if (ttoRefreshing.value) return
+  ttoRefreshing.value = id
+  try {
+    const task = await TkBusinessPublishCenterApi.pollTtoPublish(id)
+    ttoHistory.value = ttoHistory.value.map((row) => row.id === id ? task : row)
+  } finally {
+    ttoRefreshing.value = ''
+  }
+}
+
+watch([accountId, activeTab], () => {
+  if (activeTab.value === 'tto') void loadTtoHistory().catch(() => {})
+})
 
 onMounted(() => {
   window.addEventListener('message', onAuthMessage)

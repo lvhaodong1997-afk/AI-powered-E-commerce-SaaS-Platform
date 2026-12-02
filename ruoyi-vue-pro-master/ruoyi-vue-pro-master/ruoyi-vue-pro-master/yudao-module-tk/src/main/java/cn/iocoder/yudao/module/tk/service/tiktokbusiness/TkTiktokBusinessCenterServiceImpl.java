@@ -165,12 +165,15 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
 
     @Override
     public TkTiktokBusinessCenterMediaUploadRespVO uploadMedia(MultipartFile file) {
+        TkUserScope scope = dataScopeService.getCurrentScope();
+        return uploadScopedMedia(file, scope.getTenantId(), dataScopeService.getWritableCompanyId(null));
+    }
+
+    public TkTiktokBusinessCenterMediaUploadRespVO uploadScopedMedia(MultipartFile file, Long tenantId, Long companyId) {
         if (file == null || file.isEmpty()) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "请选择要上传的文件");
         }
-        TkUserScope scope = dataScopeService.getCurrentScope();
-        Long companyId = dataScopeService.getWritableCompanyId(null);
-        if (scope.getTenantId() == null || companyId == null) {
+        if (tenantId == null || companyId == null) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "当前账号缺少租户或公司范围，无法上传到发布桶");
         }
         if (!ossObjectStorageService.isPublishEnabled()) {
@@ -198,9 +201,9 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         String ext = FileUtil.extName(fileName).toLowerCase(Locale.ROOT);
         String prefix = StrUtil.removeSuffix(StrUtil.blankToDefault(
                 ossObjectStorageService.publishConfig().getUploadPathPrefix(), "tk"), "/");
-        String key = prefix + "/" + scope.getTenantId() + "/" + companyId
+        String key = prefix + "/" + tenantId + "/" + companyId
                 + "/business-publish/" + UUID.randomUUID() + "." + ext;
-        target.validateOwnedKey(key, scope.getTenantId(), companyId);
+        target.validateOwnedKey(key, tenantId, companyId);
         Path temp = null;
         boolean uploaded = false;
         try {
@@ -562,8 +565,8 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         vo.setTcmAccountAuthorized(authorized || hasConfiguredToken);
         vo.setOfficialInviteReady(vo.isTcmConfigured() && vo.isTcmAccountAuthorized());
         if (!vo.isOfficialInviteReady()) {
-            vo.setBlockedReason("品牌 TCM 尚未授权成功：tto-tcm-account-id 与 access-token 仍为空，工作台还不能从官方拉取邀请链接或保证挂载成功。");
-            vo.setHint("达人加入活动、把已有视频挂到活动，需要官方邀请链接。你可以先完成品牌 TCM 授权；若已有官方邀请链接，仍可在本页粘贴后尝试加入或挂视频。发布并挂载入口仍保留在「视频发布中心」。");
+            vo.setBlockedReason("品牌 TCM 未就绪，暂不能从官方活动列表拉取邀请链接。");
+            vo.setHint("已有官方邀请链接时，可直接在本页使用已获授权的达人商务账号提交。");
         } else {
             vo.setHint("品牌 TCM 已就绪，可以从官方活动列表拉取邀请链接，再让达人加入并挂载视频。");
         }
@@ -626,6 +629,24 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
             companyId = task.getCompanyId();
         }
         return ensureVerifiedPublishUrl(raw, tenantId, companyId);
+    }
+
+    String resolveAttachmentVideo(Long generationId, String uploadedUrl, Long tenantId, Long companyId) {
+        if (generationId != null) {
+            TkGenerationTaskDO task = generationTaskMapper.selectById(generationId);
+            if (task == null || !java.util.Objects.equals(tenantId, task.getTenantId())
+                    || !java.util.Objects.equals(companyId, task.getCompanyId())
+                    || !TkGenerationStatusEnum.SUCCESS.equals(task.getStatus()) || StrUtil.isBlank(task.getOutputUrl())) {
+                throw TkBusinessSubmissionService.missing();
+            }
+            return ensureVerifiedPublishUrl(task.getOutputUrl(), tenantId, companyId);
+        }
+        try {
+            ossObjectStorageService.requireOwnedObjectKey(uploadedUrl, tenantId, companyId);
+        } catch (IllegalArgumentException ex) {
+            throw TkBusinessSubmissionService.missing();
+        }
+        return ensureVerifiedPublishUrl(uploadedUrl, tenantId, companyId);
     }
 
     private List<String> resolvePhotoUrls(TkTiktokBusinessCenterPublishReqVO reqVO) {

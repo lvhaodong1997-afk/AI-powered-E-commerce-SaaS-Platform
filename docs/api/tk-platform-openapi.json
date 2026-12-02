@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "TK 自动混剪 SaaS 开放 API",
-    "version": "2.3.0",
+    "version": "2.4.0",
     "description": "ClipForge Studio API 契约。自动出片使用账号 Bearer Token + tenant-id，TikTok 授权/上传/发布使用 clientId + clientSecret 的 HMAC 签名，两套鉴权不可混用。出片创建为异步任务，不支持 Idempotency-Key 去重；HTTP 200 不保证业务成功，必须判断 code=0。支持能力以目标环境为准；尚未实现的 HMAC 出片扩展不在 paths 中。签名原文为 METHOD\nREQUEST_TARGET\nTIMESTAMP\nNONCE\nSHA256_HEX(BODY)，使用 LF 分隔且末尾不换行；最终 Base64(HMAC-SHA256(secret,canonical))；REQUEST_TARGET 包含 /admin-api 与原始查询串。 TikTok现支持PHOTO：私有原图上传/异步转JPEG/有序图文发布；VIDEO仍为默认，图片不支持远程URL quick-publish。 素材库管理、素材视频管理与素材上传同样使用账号 Bearer Token + tenant-id，并要求各接口列出的 tk:* 权限和 TK 公司/租户数据范围；素材解析成功状态为 AVAILABLE，不能套用其他业务的 READY。",
     "contact": {
       "name": "TK Team"
@@ -60,6 +60,10 @@
       "description": "服务器配置选择 local 分片或 oss 表单直传；不是 TikTok 开放上传接口。"
     },
     {
+      "name": "TikTok Business OpenAPI",
+      "description": "Business Organic and TikTok One. Requires explicit client/workspace binding to a Business-authorized account."
+    },
+    {
       "name": "YouTube OpenAPI",
       "description": "使用现有 HMAC 认证；所有签名请求须包含 workspaceId。详细规则见 YouTube 接入指南。"
     }
@@ -73,6 +77,26 @@
     }
   ],
   "paths": {
+    "/admin-api/tk/open/v1/tiktok-business/connections": {
+      "parameters": [{"$ref":"#/components/parameters/BusinessWorkspace"}],
+      "get": {"operationId":"listBusinessConnections","tags":["TikTok Business OpenAPI"],"description":"Requires tiktok-business.auth. Lists explicitly bound accounts only; no OAuth secrets.","responses":{"200":{"description":"Bound connections","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/OpenApiResponse"},{"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/BusinessConnection"}}}}]}}}},"default":{"$ref":"#/components/responses/MetaError"}}}
+    },
+    "/admin-api/tk/open/v1/tiktok-business/auth/connections/{id}": {
+      "parameters": [{"$ref":"#/components/parameters/BusinessWorkspace"},{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^bizconn_[0-9a-f]{32}$"}}],
+      "get": {"operationId":"getBusinessAuthorization","tags":["TikTok Business OpenAPI"],"description":"Requires tiktok-business.auth. TikTok consent is completed by the account holder in Business Publishing Center.","responses":{"200":{"description":"Authorization state","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/OpenApiResponse"},{"properties":{"data":{"$ref":"#/components/schemas/BusinessConnection"}}}]}}}},"default":{"$ref":"#/components/responses/MetaError"}}}
+    },
+    "/admin-api/tk/open/v1/tiktok-business/media/{connectionId}/{type}": {
+      "parameters": [{"$ref":"#/components/parameters/BusinessWorkspace"},{"name":"connectionId","in":"path","required":true,"schema":{"type":"string","pattern":"^bizconn_[0-9a-f]{32}$"}},{"name":"type","in":"path","required":true,"schema":{"type":"string","enum":["VIDEO","PHOTO"]}}],
+      "post": {"operationId":"uploadBusinessMedia","tags":["TikTok Business OpenAPI"],"description":"Requires tiktok-business.publish. Sign and send raw MP4 or JPEG bytes, up to 8 MiB; returns a connection-bound mediaId.","requestBody":{"required":true,"content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}}},"responses":{"200":{"description":"Stored media","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/OpenApiResponse"},{"properties":{"data":{"type":"object","required":["mediaId","mediaType"],"properties":{"mediaId":{"type":"string","pattern":"^bizmedia_[0-9a-f]{32}$"},"mediaType":{"type":"string","enum":["VIDEO","PHOTO"]}}}}}]}}}},"default":{"$ref":"#/components/responses/MetaError"}}}
+    },
+    "/admin-api/tk/open/v1/tiktok-business/publish/tasks": {
+      "parameters": [{"$ref":"#/components/parameters/BusinessWorkspace"}],
+      "post": {"operationId":"createBusinessPublishTask","tags":["TikTok Business OpenAPI"],"description":"Requires tiktok-business.publish. Same key and payload replay the existing result. Same key with different payload returns 409. UNKNOWN is not permission to resubmit.","parameters":[{"name":"Idempotency-Key","in":"header","description":"If sent, must equal the required signed JSON idempotencyKey.","schema":{"type":"string","maxLength":128}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/BusinessPublishRequest"}}}},"responses":{"200":{"$ref":"#/components/responses/BusinessTaskResult"},"default":{"$ref":"#/components/responses/MetaError"}}}
+    },
+    "/admin-api/tk/open/v1/tiktok-business/publish/tasks/{id}": {
+      "parameters": [{"$ref":"#/components/parameters/BusinessWorkspace"},{"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^biztask_[0-9a-f]{32}$"}}],
+      "get": {"operationId":"getBusinessPublishTask","tags":["TikTok Business OpenAPI"],"description":"Requires tiktok-business.publish. Refreshes active tasks at most once every 10 seconds. Published, campaign association, and Watch Now are separate signals.","responses":{"200":{"$ref":"#/components/responses/BusinessTaskResult"},"default":{"$ref":"#/components/responses/MetaError"}}}
+    },
     "/admin-api/tk/open/v1/{platform}/auth/sessions": {
       "parameters": [{"$ref":"#/components/parameters/MetaPlatform"},{"$ref":"#/components/parameters/MetaWorkspace"}],
       "post": {"operationId":"createMetaAuthorizationSession","tags":["Meta Publish"],"description":"Requires facebook.auth or instagram.auth. Open authorizeUrl in the workspace user's browser within 10 minutes. Platform must be enabled.","responses":{"200":{"$ref":"#/components/responses/MetaResult"},"default":{"$ref":"#/components/responses/MetaError"}}}
@@ -8624,6 +8648,7 @@
       }
     },
     "parameters": {
+      "BusinessWorkspace": {"name":"workspaceId","in":"query","required":true,"description":"Exactly one lowercase workspace UUID in the signed request target.","schema":{"type":"string","format":"uuid","pattern":"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}},
       "MetaPlatform":{"name":"platform","in":"path","required":true,"schema":{"type":"string","enum":["facebook","instagram"]}},
       "MetaWorkspace":{"name":"workspaceId","in":"query","required":true,"description":"The only allowed query parameter. Sign it as part of the exact request target.","schema":{"type":"string","pattern":"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}},
       "MetaId":{"name":"id","in":"path","required":true,"schema":{"type":"string"}},
@@ -8633,6 +8658,9 @@
       "XUploadId": {"name": "uploadId", "in": "path", "required": true, "schema": {"type": "string"}}
     },
     "schemas": {
+      "BusinessConnection": {"type":"object","required":["connectionId","authorization","canPublish"],"properties":{"connectionId":{"type":"string","pattern":"^bizconn_[0-9a-f]{32}$"},"displayName":{"type":"string","nullable":true},"username":{"type":"string","nullable":true},"authorization":{"type":"string","enum":["AUTHORIZED","UNAVAILABLE"]},"canPublish":{"type":"boolean"}}},
+      "BusinessPublishRequest": {"type":"object","required":["connectionId","operation","idempotencyKey"],"properties":{"connectionId":{"type":"string","pattern":"^bizconn_[0-9a-f]{32}$"},"operation":{"type":"string","enum":["PUBLISH","PUBLISH_AND_ATTACH","LINK_EXISTING"]},"mediaType":{"type":"string","enum":["VIDEO","PHOTO"],"description":"VIDEO is the default for publish operations; omit for LINK_EXISTING."},"mediaIds":{"type":"array","maxItems":35,"items":{"type":"string","pattern":"^bizmedia_[0-9a-f]{32}$"},"description":"One VIDEO or 1 to 35 ordered PHOTO items for pure publish. Attach accepts one VIDEO only. Omit for LINK_EXISTING."},"officialInviteLink":{"type":"string","format":"uri","maxLength":2048,"description":"Required for PUBLISH_AND_ATTACH and LINK_EXISTING; omit for PUBLISH."},"postId":{"type":"string","pattern":"^[0-9]{1,32}$","description":"Required only for LINK_EXISTING. This is a published post ID, not a share reference."},"caption":{"type":"string","maxLength":4000,"description":"Optional for publishing; omit for LINK_EXISTING."},"idempotencyKey":{"type":"string","pattern":"^[A-Za-z0-9._:-]{1,128}$"}}},
+      "BusinessTask": {"type":"object","required":["id","state","createdAt"],"properties":{"id":{"type":"string","pattern":"^biztask_[0-9a-f]{32}$"},"state":{"type":"string","enum":["IN_FLIGHT","PROCESSING","PUBLISH_COMPLETE","FAILED","UNKNOWN","LINK_SUBMITTED"]},"joinStatus":{"type":"string","nullable":true,"enum":["JOINED","JOIN_FAILED",null]},"publishStatus":{"type":"string","nullable":true},"associationStatus":{"type":"string","nullable":true,"enum":["NOT_VERIFIED",null]},"watchNowStatus":{"type":"string","nullable":true,"enum":["NOT_VERIFIED",null]},"postIds":{"type":"string","nullable":true,"description":"Comma-delimited TikTok post IDs, if supplied."},"error":{"type":"string","nullable":true},"createdAt":{"type":"string","example":"2026-12-02T09:00:00"}}},
       "MetaPublishRequest":{"type":"object","required":["connectionId","mediaType","idempotencyKey"],"properties":{"connectionId":{"type":"string","pattern":"^metaconn_[0-9a-f]{32}$"},"mediaType":{"type":"string","enum":["TEXT","IMAGE","VIDEO"]},"mediaId":{"type":"string","pattern":"^metamedia_[0-9a-f]{32}$","description":"Required for IMAGE or VIDEO; omit for TEXT."},"text":{"type":"string","maxLength":2200,"description":"Required and nonblank for TEXT."},"idempotencyKey":{"type":"string","pattern":"^[A-Za-z0-9._:-]{1,128}$"}}},
       "XPhotoIds": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
         "description": "READY image media IDs in display order.", "items": {"type": "string", "maxLength": 64}},
@@ -11011,6 +11039,7 @@
       }
     },
     "responses": {
+      "BusinessTaskResult":{"description":"Current task state. Check data.state even if code=0.","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/OpenApiResponse"},{"properties":{"data":{"$ref":"#/components/schemas/BusinessTask"}}}]}}}},
       "MetaResult":{"description":"Success envelope with code 0, msg, operation data and requestId.","content":{"application/json":{"schema":{"type":"object","required":["code","msg"],"properties":{"code":{"type":"integer","enum":[0]},"msg":{"type":"string"},"data":{},"requestId":{"type":"string","nullable":true}}}}}},
       "MetaError":{"description":"Error envelope; HTTP status is non-2xx. 503 META_OPEN_API_DISABLED means the platform is not enabled on this environment.","content":{"application/json":{"schema":{"type":"object","properties":{"code":{"type":"string"},"msg":{"type":"string"},"requestId":{"type":"string","nullable":true}}}}}},
       "XSessionResult": {

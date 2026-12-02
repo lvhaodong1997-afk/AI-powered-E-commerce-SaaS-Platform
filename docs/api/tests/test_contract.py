@@ -9,6 +9,20 @@ PREFIX = '/admin-api/tk/automation/v1'
 
 
 class ApiContractTest(unittest.TestCase):
+    def test_tiktok_business_contract_is_separate_signed_and_scoped(self):
+        root = '/admin-api/tk/open/v1/tiktok-business'
+        paths = {path[len(root):]: item for path, item in SPEC['paths'].items() if path.startswith(root + '/')}
+        self.assertEqual(set(paths), {'/connections', '/auth/connections/{id}', '/media/{connectionId}/{type}',
+                                      '/publish/tasks', '/publish/tasks/{id}'})
+        for item in paths.values():
+            self.assertIn({'$ref': '#/components/parameters/BusinessWorkspace'}, item['parameters'])
+            operation = item.get('get') or item['post']
+            self.assertEqual(set(operation.get('security', SPEC['security'])[0]),
+                             {'TkClientId', 'TkTimestamp', 'TkNonce', 'TkSignature'})
+        request = SPEC['components']['schemas']['BusinessPublishRequest']
+        self.assertIn('idempotencyKey', request['required'])
+        self.assertIn('UNKNOWN', SPEC['components']['schemas']['BusinessTask']['properties']['state']['enum'])
+
     def test_all_automation_operations_exist_and_require_both_account_and_tenant(self):
         for suffix, method in [('/credits', 'get'), ('/material-libraries', 'get'),
                                ('/voices', 'get'), ('/bgms', 'get'), ('/tasks', 'post'),
