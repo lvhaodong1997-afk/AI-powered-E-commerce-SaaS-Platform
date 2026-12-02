@@ -21,10 +21,10 @@ def main():
     guide = Path(__file__).with_name("tiktok-business-publishing.md").read_text(encoding="utf-8")
     spec = json.loads(Path(__file__).with_name("tk-platform-openapi.json").read_text(encoding="utf-8"))
     doc = Document(args.source)
-    revision = next((p for p in doc.paragraphs if p.text.startswith(("v1.8 ", "v1.7 "))), None)
-    if revision is not None and not any(p.text.startswith("v1.9 ") for p in doc.paragraphs):
+    revision = next((p for p in doc.paragraphs if p.text.startswith(("v1.9 ", "v1.8 ", "v1.7 "))), None)
+    if revision is not None and not any(p.text.startswith("v1.10 ") for p in doc.paragraphs):
         revision.insert_paragraph_before(
-            "v1.9  2026-12-02：商务 OpenAPI 2.6.0，新增独立 v2 中转及二维码授权。", style=revision.style
+            "v1.10  2026-12-02：商务 OpenAPI 2.6.0，新增独立 v2 中转及二维码授权。", style=revision.style
         )
     heading = next(p for p in doc.paragraphs if p.text.startswith("16 TikTok "))
     container = heading._p.getparent()
