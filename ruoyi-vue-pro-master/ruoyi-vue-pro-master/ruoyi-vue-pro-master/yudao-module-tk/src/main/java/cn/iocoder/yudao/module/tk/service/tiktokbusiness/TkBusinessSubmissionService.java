@@ -28,7 +28,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class TkBusinessSubmissionService {
     public static final String ROOT = "/admin-api/tk/open/v1/tiktok-business/";
-    public static final String ATTACH = "PUBLISH_AND_ATTACH", PURE = "PUBLISH", LINK = "LINK_EXISTING";
+    public static final String ATTACH = "PUBLISH_AND_ATTACH", PURE = "PUBLISH", LINK = "LINK_EXISTING", DRAFT = "PUBLISH_DRAFT";
     private static final String SELECT = "SELECT * FROM tk_business_submission";
     private final JdbcTemplate jdbc;
     private final TkTiktokBusinessCenterServiceImpl center;
@@ -52,8 +52,13 @@ public class TkBusinessSubmissionService {
 
     public List<Task> listAdmin(long accountId) {
         Owner owner = adminOwner(accountId);
+        return history(owner, 50, 0);
+    }
+
+    List<Task> history(Owner owner, int limit, int offset) {
         return jdbc.query(SELECT + " WHERE owner_key=? AND tenant_id=? AND company_id=? AND account_id=?"
-                        + " ORDER BY created_at DESC,id DESC LIMIT 50", ROW, owner.key, owner.tenant, owner.company, owner.account)
+                        + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", ROW,
+                owner.key, owner.tenant, owner.company, owner.account, limit, offset)
                 .stream().map(Entry::toTask).collect(java.util.stream.Collectors.toList());
     }
 
@@ -66,19 +71,30 @@ public class TkBusinessSubmissionService {
     public Task submit(Owner owner, String key, String kind, List<?> fingerprint,
                        java.util.function.Supplier<List<String>> media, String invite, String caption,
                        String postId, String mediaType) {
+        return submit(owner, key, kind, fingerprint, media, invite, caption, postId, mediaType, null, () -> null);
+    }
+
+    Task submit(Owner owner, String key, String kind, List<?> fingerprint,
+                java.util.function.Supplier<List<String>> media, String invite, String caption,
+                String postId, String mediaType, TkBusinessOpenService.PublishOptions options,
+                java.util.function.Supplier<String> thumbnail) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}")) throw invalid("Invalid idempotencyKey");
         String hash = cn.hutool.crypto.digest.DigestUtil.sha256Hex(JsonUtils.toJsonString(Arrays.asList(owner.account, kind, fingerprint)));
         Entry old = byKey(owner, key);
         if (old != null) return replay(old, hash);
         TkTiktokBusinessAccountDO account = account(owner);
         List<String> urls = media.get();
+        String thumbnailUrl = thumbnail.get();
         String token;
         try {
             token = TenantUtils.execute(owner.tenant, () -> tokens.getValidAccessToken(owner.account));
         } catch (RuntimeException ex) {
             throw TkOpenApiException.unavailable("BUSINESS_AUTH_UNAVAILABLE", "Business authorization is unavailable");
         }
-        if (!LINK.equals(kind) && !TkTiktokOneAttachRules.hasPublishScope(account.getScopes())) {
+        if (DRAFT.equals(kind) && !TkTiktokOneAttachRules.hasScope(account.getScopes(), "video.upload")) {
+            throw invalid("Business account is missing video.upload");
+        }
+        if (!DRAFT.equals(kind) && !LINK.equals(kind) && !TkTiktokOneAttachRules.hasPublishScope(account.getScopes())) {
             throw invalid("Business account is missing video.publish");
         }
         String id = TkOpenApiIds.next("biztask");
@@ -113,11 +129,15 @@ public class TkBusinessSubmissionService {
                 writeStarted = true;
                 response = api.creatorLinkVideo(token, body);
             } else {
+                TkBusinessOpenService.PublishOptions o = options == null ? new TkBusinessOpenService.PublishOptions() : options;
+                String description = TkTiktokBusinessOrganicPublishRules.mergeCaption(caption, o.hashtags);
                 Map<String, Object> body = "PHOTO".equals(mediaType)
-                        ? TkTiktokBusinessOrganicPublishRules.photoPublishBody(account.getOpenId(), urls, 0, null,
-                          caption, false, null, null, "PUBLIC_TO_EVERYONE", null, null)
+                        ? TkTiktokBusinessOrganicPublishRules.photoPublishBody(account.getOpenId(), urls,
+                          o.photoCoverIndex == null ? 0 : o.photoCoverIndex, o.title, description, DRAFT.equals(kind),
+                          o.locationId, o.locationName, o.privacyLevel, o.getDisableComment(), o.getAutoAddMusic())
                         : TkTiktokBusinessOrganicPublishRules.videoPublishBody(account.getOpenId(), urls.get(0),
-                          caption, false, null, null, null, null, null, null, null, null);
+                          description, DRAFT.equals(kind), o.locationId, o.locationName, o.getDisableComment(),
+                          o.getDisableDuet(), o.getDisableStitch(), o.getIsAiGenerated(), o.thumbnailOffset, thumbnailUrl);
                 writeStarted = true;
                 response = "PHOTO".equals(mediaType) ? api.publishPhoto(token, body) : api.publishOrganicVideo(token, body);
             }
@@ -158,7 +178,8 @@ public class TkBusinessSubmissionService {
                 if (value.isArray()) value.forEach(part -> addPostId(ids, part));
                 else addPostId(ids, value);
             }
-            String state = "PUBLISH_COMPLETE".equals(provider) ? provider
+            String state = DRAFT.equals(row.kind) && "SEND_TO_USER_INBOX".equals(provider) ? "DRAFT_DELIVERED"
+                    : "PUBLISH_COMPLETE".equals(provider) ? provider
                     : ("FAILED".equals(provider) || "SEND_TO_USER_INBOX".equals(provider) ? "FAILED" : "PROCESSING");
             jdbc.update("UPDATE tk_business_submission SET state=?,publish_status=?,post_ids=?,error_message=?"
                             + " WHERE id=? AND state='PROCESSING'", state, provider, String.join(",", ids),
@@ -256,7 +277,7 @@ public class TkBusinessSubmissionService {
 
         Task toTask() {
             String visible = "IN_FLIGHT".equals(state) && createdAt.isBefore(LocalDateTime.now().minusMinutes(5)) ? "UNKNOWN" : state;
-            boolean withProject = !PURE.equals(kind);
+            boolean withProject = ATTACH.equals(kind) || LINK.equals(kind);
             return new Task(id, visible, join, publish, withProject ? "NOT_VERIFIED" : null,
                     withProject ? "NOT_VERIFIED" : null, posts, error, createdAt);
         }

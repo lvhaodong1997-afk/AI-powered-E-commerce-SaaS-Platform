@@ -97,17 +97,25 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Override
     public Map<String, Object> getProfile(Long businessAccountId) {
         AccountContext ctx = open(businessAccountId);
+        Map<String, Object> result = getProfile(ctx);
+        tryRefreshAccountProfile(ctx.account, officialData(result));
+        return result;
+    }
+
+    Map<String, Object> getProfile(AccountContext ctx) {
         Map<String, String> query = new LinkedHashMap<>();
         query.put("business_id", ctx.openId);
         query.put("fields", JsonUtils.toJsonString(PROFILE_FIELDS));
-        Map<String, Object> result = requireOfficialOk(apiClient.getBusiness(ctx.accessToken, query));
-        tryRefreshAccountProfile(ctx.account, officialData(result));
-        return result;
+        return requireOfficialOk(apiClient.getBusiness(ctx.accessToken, query));
     }
 
     @Override
     public Map<String, Object> getInsights(Long businessAccountId, String startDate, String endDate) {
         AccountContext ctx = open(businessAccountId);
+        return getInsights(ctx, startDate, endDate);
+    }
+
+    Map<String, Object> getInsights(AccountContext ctx, String startDate, String endDate) {
         Map<String, String> query = new LinkedHashMap<>();
         query.put("business_id", ctx.openId);
         query.put("fields", JsonUtils.toJsonString(INSIGHT_FIELDS));
@@ -351,31 +359,47 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Override
     public Map<String, Object> getVideoSettings(Long businessAccountId) {
         AccountContext ctx = open(businessAccountId);
+        return getVideoSettings(ctx);
+    }
+
+    Map<String, Object> getVideoSettings(AccountContext ctx) {
         return requireOfficialOk(apiClient.getVideoSettings(ctx.accessToken, ctx.openId));
     }
 
     @Override
     public Map<String, Object> suggestHashtags(Long businessAccountId, String keyword, String language) {
+        AccountContext ctx = open(businessAccountId);
+        return suggestHashtags(ctx, keyword, language);
+    }
+
+    Map<String, Object> suggestHashtags(AccountContext ctx, String keyword, String language) {
         if (StrUtil.isBlank(keyword)) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "请输入用于推荐话题的关键词");
         }
-        AccountContext ctx = open(businessAccountId);
         return requireOfficialOk(apiClient.getHashtagSuggestion(ctx.accessToken, ctx.openId, keyword,
                 StrUtil.blankToDefault(language, "zh-Hans")));
     }
 
     @Override
     public Map<String, Object> searchLocations(Long businessAccountId, String searchQuery) {
+        AccountContext ctx = open(businessAccountId);
+        return searchLocations(ctx, searchQuery);
+    }
+
+    Map<String, Object> searchLocations(AccountContext ctx, String searchQuery) {
         if (StrUtil.isBlank(searchQuery)) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "请输入地域搜索词");
         }
-        AccountContext ctx = open(businessAccountId);
         return requireOfficialOk(apiClient.getPublishLocations(ctx.accessToken, ctx.openId, searchQuery));
     }
 
     @Override
     public Map<String, Object> listVideos(Long businessAccountId, Map<String, String> query) {
         AccountContext ctx = open(businessAccountId);
+        return listVideos(ctx, query);
+    }
+
+    Map<String, Object> listVideos(AccountContext ctx, Map<String, String> query) {
         Map<String, String> params = copyOfficialQuery(query);
         params.put("business_id", ctx.openId);
         if (StrUtil.isBlank(params.get("fields"))) {
@@ -387,6 +411,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Override
     public Map<String, Object> listComments(Long businessAccountId, Map<String, String> query) {
         AccountContext ctx = open(businessAccountId);
+        return listComments(ctx, query);
+    }
+
+    Map<String, Object> listComments(AccountContext ctx, Map<String, String> query) {
         Map<String, String> params = requireVideoQuery(query, ctx.openId);
         return requireOfficialOk(apiClient.listComments(ctx.accessToken, params));
     }
@@ -394,6 +422,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Override
     public Map<String, Object> listCommentReplies(Long businessAccountId, Map<String, String> query) {
         AccountContext ctx = open(businessAccountId);
+        return listCommentReplies(ctx, query);
+    }
+
+    Map<String, Object> listCommentReplies(AccountContext ctx, Map<String, String> query) {
         Map<String, String> params = requireVideoQuery(query, ctx.openId);
         if (StrUtil.isBlank(params.get("comment_id"))) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "查看回复需要 comment_id");
@@ -405,6 +437,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     public Map<String, Object> createComment(Long businessAccountId, Map<String, Object> body) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return createComment(ctx, body);
+    }
+
+    Map<String, Object> createComment(AccountContext ctx, Map<String, Object> body) {
         Map<String, Object> payload = copyBody(body);
         payload.put("business_id", ctx.openId);
         if (payload.get("video_id") == null) {
@@ -420,6 +456,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     public Map<String, Object> createCommentReply(Long businessAccountId, Map<String, Object> body) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return createCommentReply(ctx, body);
+    }
+
+    Map<String, Object> createCommentReply(AccountContext ctx, Map<String, Object> body) {
         Map<String, Object> payload = copyBody(body);
         payload.put("business_id", ctx.openId);
         if (payload.get("video_id") == null || payload.get("comment_id") == null) {
@@ -435,6 +475,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     public Map<String, Object> likeComment(Long businessAccountId, String commentId, String action) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return likeComment(ctx, commentId, action);
+    }
+
+    Map<String, Object> likeComment(AccountContext ctx, String commentId, String action) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("business_id", ctx.openId);
         body.put("comment_id", commentId);
@@ -446,6 +490,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     public Map<String, Object> hideComment(Long businessAccountId, String commentId, String videoId, String action) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return hideComment(ctx, commentId, videoId, action);
+    }
+
+    Map<String, Object> hideComment(AccountContext ctx, String commentId, String videoId, String action) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("business_id", ctx.openId);
         body.put("comment_id", commentId);
@@ -458,6 +506,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     public Map<String, Object> deleteComment(Long businessAccountId, String commentId) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return deleteComment(ctx, commentId);
+    }
+
+    Map<String, Object> deleteComment(AccountContext ctx, String commentId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("business_id", ctx.openId);
         body.put("comment_id", commentId);
@@ -467,6 +519,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Override
     public Map<String, Object> uploadCommentImage(Long businessAccountId, MultipartFile file) {
         AccountContext ctx = open(businessAccountId);
+        return uploadCommentImage(ctx, file);
+    }
+
+    Map<String, Object> uploadCommentImage(AccountContext ctx, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "请选择评论图片");
         }
@@ -481,15 +537,23 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Override
     public Map<String, Object> trendingSearch(Long businessAccountId, Boolean personalized) {
         AccountContext ctx = open(businessAccountId);
+        return trendingSearch(ctx, personalized);
+    }
+
+    Map<String, Object> trendingSearch(AccountContext ctx, Boolean personalized) {
         return requireOfficialOk(apiClient.getTrendingSearch(ctx.accessToken, ctx.openId, personalized));
     }
 
     @Override
     public Map<String, Object> recommendedKeywords(Long businessAccountId, String query, Boolean personalized) {
+        AccountContext ctx = open(businessAccountId);
+        return recommendedKeywords(ctx, query, personalized);
+    }
+
+    Map<String, Object> recommendedKeywords(AccountContext ctx, String query, Boolean personalized) {
         if (StrUtil.isBlank(query)) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "请输入搜索词（官方参数名 query）");
         }
-        AccountContext ctx = open(businessAccountId);
         return requireOfficialOk(apiClient.getRecommendedSearchKeywords(ctx.accessToken, ctx.openId, query, personalized));
     }
 
@@ -498,6 +562,11 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
                                                   Integer authorizationDays) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return updateSparkSetting(ctx, itemId, adPromotable, authorizationDays);
+    }
+
+    Map<String, Object> updateSparkSetting(AccountContext ctx, String itemId, Boolean adPromotable,
+                                                  Integer authorizationDays) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("business_id", ctx.openId);
         body.put("item_id", itemId);
@@ -512,6 +581,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     public Map<String, Object> createSparkAuthorize(Long businessAccountId, String itemId, Integer authorizationDays) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return createSparkAuthorize(ctx, itemId, authorizationDays);
+    }
+
+    Map<String, Object> createSparkAuthorize(AccountContext ctx, String itemId, Integer authorizationDays) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("business_id", ctx.openId);
         body.put("item_id", itemId);
@@ -524,6 +597,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Override
     public Map<String, Object> getSparkStatus(Long businessAccountId, String itemId) {
         AccountContext ctx = open(businessAccountId);
+        return getSparkStatus(ctx, itemId);
+    }
+
+    Map<String, Object> getSparkStatus(AccountContext ctx, String itemId) {
         return requireOfficialOk(apiClient.getPostAuthorizeStatus(ctx.accessToken, ctx.openId, itemId));
     }
 
@@ -531,6 +608,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     public Map<String, Object> deleteSparkAuthorize(Long businessAccountId, String itemId) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return deleteSparkAuthorize(ctx, itemId);
+    }
+
+    Map<String, Object> deleteSparkAuthorize(AccountContext ctx, String itemId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("business_id", ctx.openId);
         body.put("item_id", itemId);
@@ -540,6 +621,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Override
     public Map<String, Object> recommendSparkVideos(Long businessAccountId, Map<String, String> query) {
         AccountContext ctx = open(businessAccountId);
+        return recommendSparkVideos(ctx, query);
+    }
+
+    Map<String, Object> recommendSparkVideos(AccountContext ctx, Map<String, String> query) {
         Map<String, String> params = copyOfficialQuery(query);
         params.put("business_id", ctx.openId);
         return requireOfficialOk(apiClient.recommendVideos(ctx.accessToken, params));
@@ -575,22 +660,30 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
 
     @Override
     public Map<String, Object> joinCampaign(Long businessAccountId, String inviteLink) {
+        AccountContext ctx = open(businessAccountId);
+        dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return joinCampaign(ctx, inviteLink);
+    }
+
+    Map<String, Object> joinCampaign(AccountContext ctx, String inviteLink) {
         if (StrUtil.isBlank(inviteLink)) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "加入活动需要官方 tto_invite_link");
         }
-        AccountContext ctx = open(businessAccountId);
-        dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
         return requireOfficialOk(apiClient.joinCreatorCampaign(ctx.accessToken,
                 TkTiktokOneAttachRules.joinBody(ctx.openId, inviteLink.trim())));
     }
 
     @Override
     public Map<String, Object> linkCampaignVideo(Long businessAccountId, String inviteLink, String videoId) {
+        AccountContext ctx = open(businessAccountId);
+        dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
+        return linkCampaignVideo(ctx, inviteLink, videoId);
+    }
+
+    Map<String, Object> linkCampaignVideo(AccountContext ctx, String inviteLink, String videoId) {
         if (StrUtil.hasBlank(inviteLink, videoId)) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "把视频挂到活动需要官方 tto_invite_link 和 video_id");
         }
-        AccountContext ctx = open(businessAccountId);
-        dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("creator_id", ctx.openId);
         body.put("tto_invite_link", inviteLink.trim());
@@ -859,12 +952,12 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         return vo;
     }
 
-    private static final class AccountContext {
+    static final class AccountContext {
         private final TkTiktokBusinessAccountDO account;
-        private final String openId;
-        private final String accessToken;
+        final String openId;
+        final String accessToken;
 
-        private AccountContext(TkTiktokBusinessAccountDO account, String openId, String accessToken) {
+        AccountContext(TkTiktokBusinessAccountDO account, String openId, String accessToken) {
             this.account = account;
             this.openId = openId;
             this.accessToken = accessToken;

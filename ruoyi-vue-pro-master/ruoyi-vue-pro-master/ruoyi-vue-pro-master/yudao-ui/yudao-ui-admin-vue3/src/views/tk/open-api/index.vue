@@ -456,6 +456,9 @@
           <el-checkbox label="youtube.publish">{{ tt('openApi.permission.youtubePublish') }}</el-checkbox>
           <el-checkbox label="tiktok-business.auth">{{ tt('openApi.permission.tiktokBusinessAuth') }}</el-checkbox>
           <el-checkbox label="tiktok-business.publish">{{ tt('openApi.permission.tiktokBusinessPublish') }}</el-checkbox>
+          <el-checkbox v-for="permission in BUSINESS_PERMISSIONS" :key="permission" :label="permission">
+            {{ permission }}
+          </el-checkbox>
         </el-checkbox-group>
         <div v-if="unknownPermissions.length" class="mt-8px text-13px">
           <span>{{ tt('openApi.form.unknownPermissions') }}：</span>
@@ -1031,8 +1034,10 @@ const refreshActiveTab = () => {
   return getEventList()
 }
 
+const BUSINESS_PERMISSIONS = ['read', 'manage', 'comments.read', 'comments.write', 'spark.read', 'spark.write',
+  'tto.read', 'tto.write'].map((scope) => `tiktok-business.${scope}`)
 const KNOWN_PERMISSIONS = ['auth', 'media', 'publish', 'x.auth', 'x.publish', 'youtube.auth', 'youtube.publish',
-  'tiktok-business.auth', 'tiktok-business.publish']
+  'tiktok-business.auth', 'tiktok-business.publish', ...BUSINESS_PERMISSIONS]
 
 const permissionList = (value?: string) =>
   (value || '')

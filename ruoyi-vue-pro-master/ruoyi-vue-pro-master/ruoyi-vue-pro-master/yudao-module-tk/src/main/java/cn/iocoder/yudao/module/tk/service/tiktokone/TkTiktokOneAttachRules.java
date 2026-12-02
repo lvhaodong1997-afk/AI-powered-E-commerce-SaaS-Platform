@@ -113,12 +113,16 @@ public final class TkTiktokOneAttachRules {
     }
 
     public static boolean hasPublishScope(String scopes) {
+        return hasScope(scopes, "video.publish");
+    }
+
+    public static boolean hasScope(String scopes, String expected) {
         if (StrUtil.isBlank(scopes)) {
             return false;
         }
         String text = scopes.toLowerCase(Locale.ROOT).replace(' ', ',');
         for (String part : text.split("[,\\[\\]\"]+")) {
-            if ("video.publish".equals(part.trim()) || "video_publish".equals(part.trim())) {
+            if (expected.equals(part.trim()) || expected.replace('.', '_').equals(part.trim())) {
                 return true;
             }
         }

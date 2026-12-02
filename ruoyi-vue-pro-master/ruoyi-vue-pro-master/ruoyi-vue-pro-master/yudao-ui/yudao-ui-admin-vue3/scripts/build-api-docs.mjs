@@ -37,7 +37,7 @@ const guides = [
   {
     id: 'tiktok-business-publishing',
     title: 'TikTok 商务发布接入',
-    hint: '工作区账号、媒体、TikTok One 发布与已有作品关联',
+    hint: '商务授权、发表与草稿、作品数据、评论、发现、Spark、TikTok One',
     file: 'tiktok-business-publishing.md'
   },
   {
@@ -111,7 +111,7 @@ const spec = JSON.parse(files.get('tk-platform-openapi.json').toString())
 if (!spec.paths?.['/admin-api/tk/automation/v1/tasks']?.post)
   throw Error('自动出片契约缺失，拒绝生成不完整接入包')
 const catalog = {
-  version: '2026-11-28',
+  version: '2026-12-02',
   spec,
   guides: guides.map((item) => ({ ...item, content: files.get(item.file).toString() })),
   downloads

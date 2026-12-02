@@ -4,9 +4,9 @@
 
 ## 开通和鉴权
 
-1. 账号持有人先在「商务发布中心」完成商务授权。第三方只查询授权状态，不接收 TikTok Token，不代做 OAuth 回调。
-2. 平台运营审批后，在 `tk_business_open_connection` 为客户端和工作区绑定该商务账号。绑定包含 `connection_id`（`bizconn_` 加 32 位小写十六进制随机串）、`client_id`、`workspace_id` 以及从同一商务账号行取得的 `tenant_id`、`company_id`、`account_id`。禁用绑定将关闭该工作区对账号及对应任务的访问；不影响后台账号。
-3. 为客户端显式授予 `tiktok-business.auth` 和/或 `tiktok-business.publish`。沿用 [HMAC 签名规则](tiktok-integration.md#2-hmac-调用规则)，四个签名头同时必填。每个签名请求只有一个小写 UUID `?workspaceId=...`，它是签名请求目标的一部分。调用方后端必须先验证成员权限再签名。
+1. 账号持有人在「商务发布中心」授权，或由已开通的第三方工作区发起授权会话，用户在 TikTok 官方页面完成扫码或浏览器授权。第三方不接收 TikTok Token，不处理 OAuth 回调。
+2. 平台运营先在 `tk_business_open_workspace` 审批客户端工作区，再在 `tk_business_open_connection` 绑定同租户、同公司的商务账号。绑定需提供 `connection_id`（`bizconn_` 加 32 位小写十六进制字符）和 `account_id`。审批停用、缺失或归属不符时禁止访问。迁移只保留归属唯一的旧工作区；授权会话还需审批时配置有效操作人。
+3. 为客户端显式授予所需的 `tiktok-business.*` 权限。沿用 [HMAC 签名规则](tiktok-integration.md#2-hmac-调用规则)，四个签名头同时必填。每个签名请求须有且仅有一个小写 UUID `workspaceId`；读接口支持附加文档列出的查询参数。按实际发送顺序对原始路径和完整查询串签名。调用方后端必须先验证工作区成员权限再签名。
 
 ## 调用顺序
 
@@ -16,11 +16,15 @@
 | --- | --- | --- |
 | `GET /connections` | `tiktok-business.auth` | 查询工作区已绑定账号和 `connectionId`。 |
 | `GET /auth/connections/{id}` | `tiktok-business.auth` | 查询账号授权及发布权限；不触发 OAuth。 |
+| `POST /auth/sessions` | `tiktok-business.manage` | 请求体 `{"kind":"ORGANIC"}` 或 `{"kind":"BRAND_TCM"}`。返回 `sessionId` 和 `authorizeUrl`；仅对运营预先配置的工作区开放。 |
+| `GET /auth/sessions/{id}` | `tiktok-business.manage` | 查询 `WAITING`、`PROCESSING`、`SUCCESS`、`FAILED` 或 `EXPIRED`。`SUCCESS` 表示完成 TikTok 授权，首次使用仍需运营绑定账号或品牌；不代表连接已开通。 |
 | `POST /media/{connectionId}/{type}` | `tiktok-business.publish` | 签名并发送 `application/octet-stream` 原始字节，`VIDEO` 为 MP4，`PHOTO` 为 JPEG，单文件上限 8 MiB。返回 `mediaId`，只能由所属连接使用。较大视频可在后台商务发布中心上传。 |
 | `POST /publish/tasks` | `tiktok-business.publish` | 创建下列三类任务。 |
 | `GET /publish/tasks/{id}` | `tiktok-business.publish` | 查询任务；后台对同一处理中任务最多每 10 秒向 TikTok 刷新一次。 |
 
-`PUBLISH`：传同一连接下的 1 个视频 `mediaId`，或按顺序传 1 至 35 个图片 `mediaId`；不传邀请。`PUBLISH_AND_ATTACH`：传一个视频 `mediaId` 与官方 `officialInviteLink`，由达人账号先加入再公开发布，不支持草稿。`LINK_EXISTING`：传 TikTok 已发布的 `postId` 和官方邀请，不传媒体；受理不代表关联完成。
+`PUBLISH`：视频从 1 个 `mediaId`、`generationTaskId`、`verifiedVideoUrl` 三选一；图文按顺序传 1 至 35 个图片 `mediaId`。`PUBLISH_AND_ATTACH`：选一种视频来源并传官方 `officialInviteLink`，由达人账号先加入再公开发布，不支持草稿。`LINK_EXISTING`：传 TikTok 已发布的 `postId` 和官方邀请，不传媒体；受理不代表关联完成。系统成片必须先分配给连接；已验证 URL 必须已经录入该连接的 VIDEO 媒体映射，不接收任意第三方 URL。
+
+`PUBLISH` 可传 `options`：共同参数 `draft`、`hashtags`、`locationId`、`locationName`、`disableComment`；仅视频 `isAiGenerated`、`disableDuet`、`disableStitch`、`thumbnailOffset` 或 `customThumbnailMediaId`；仅图文 `title`、`photoCoverIndex`（从 0 开始）、`privacyLevel`、`autoAddMusic`。自定义视频封面使用同一连接的 PHOTO `mediaId`。草稿需要 `video.upload`，`DRAFT_DELIVERED` 表示已送至草稿箱，不是公开发布成功。
 
 ```json
 {
@@ -39,3 +43,46 @@ JSON 内必须有 `idempotencyKey`，可选同名请求头必须一致。一个�
 `code=0` 表示拿到了任务结果，不等于发帖成功。`IN_FLIGHT` / `PROCESSING` 定时查询；`PUBLISH_COMPLETE` 仅确认发帖；`LINK_SUBMITTED` 仅确认关联提交；`FAILED` 查看错误；`UNKNOWN` 先在 TikTok 核查，**不要换键重新发布**。`associationStatus`、`watchNowStatus` 不从发帖状态推断。真实验收需要在 TikTok One 核查项目关联，再用目标地区普通观众账号验证锚点。
 
 常见错误：签名错误返回 `401`；缺作用域或账号不可用返回 `403`；无权访问的连接、素材或任务返回 `404`；请求参数错误返回 `400`；超出签名上传上限返回 `413`。上线前先应用 `tk_business_openapi_mysql.sql`，不会自动授予第三方任何账号访问权。
+
+## 账号操作与业务子接口
+
+下表路径追加在 `/admin-api/tk/open/v1/tiktok-business/connections/{id}` 后，`id` 为已绑定连接。所有请求带签名的 `workspaceId`；表中的权限后缀统一加 `tiktok-business.`。GET 参数在查询串中，POST 参数在 JSON 中；评论图片使用原始 JPEG 字节。分页 `page` 为 1 至 200，通常 `pageSize` 为 1 至 50（默认 20）；TikTok One 项目每页最多 5 条。作品和评论的 `cursor` 取上一页平台返回值。
+
+评论、Spark 和 TikTok One 写入必须发送 `Idempotency-Key`。首次成功返回 `data.state=SUCCEEDED` 和 `data.result`；同键同参只回查状态，不重复执行。同键不同参数返回 `409`。`IN_FLIGHT` 或 `UNKNOWN` 禁止换键重试。只读的 `tto/link-requests` 不写数据，不需要幂等键；`disconnect` 发送 `{}`，仅禁用当前绑定，不撤销其他连接或平台令牌。OAuth 和解绑不返回 Token；Spark 授权码和项目邀请需按凭据处理，不写日志。
+
+启用前由运营配置 `tk_business_open_workspace`、账号连接；若启用系统成片或品牌项目，再分别配置 `tk_business_open_ready_video` 和 `tk_business_open_brand`。品牌项目查询不会回退至全局 TCM 凭据。部署代码和文档不等于客户已开通，也不等于 TikTok 已接受该账号的每个操作。
+
+<!-- business-operations -->
+
+| 方法 | 连接内路径 | 权限后缀 | 入参（* 必填） | 用途 |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/profile` | `read` | 无 | 商务账号资料 |
+| GET | `/insights` | `read` | `startDate`、`endDate` | 账号洞察，日期参数成对填写 |
+| GET | `/token-info` | `read` | 无 | 权限范围、Token 状态和到期时间，不返回凭据 |
+| GET | `/publish/ready-videos` | `publish` | `page`、`pageSize` | 已绑定系统成片 |
+| GET | `/publish/history` | `publish` | `page`、`pageSize` | 当前连接的发布和挂载任务历史 |
+| GET | `/publish/settings` | `read` | 无 | 账号隐私与发布设置 |
+| GET | `/publish/hashtags` | `read` | `keyword`*、`language` | 话题推荐 |
+| GET | `/publish/locations` | `read` | `query`* | 地点搜索 |
+| GET | `/videos` | `read` | `cursor`、`pageSize` | 作品列表与互动指标 |
+| GET | `/comments/list` | `comments.read` | `videoId`*、`cursor`、`pageSize` | 作品评论列表 |
+| GET | `/comments/replies` | `comments.read` | `videoId`*、`commentId`*、`cursor`、`pageSize` | 评论回复列表 |
+| POST | `/comments/create` | `comments.write` | `videoId`*、`text`、`imageUri`、`imageWidth`、`imageHeight` | 文字与图片至少一项。传图时须附像素宽高 |
+| POST | `/comments/reply` | `comments.write` | `videoId`*、`commentId`*、`text`、`imageUri`、`imageWidth`、`imageHeight` | 回复评论。传图时须附像素宽高 |
+| POST | `/comments/like` | `comments.write` | `commentId`*、`action`* | 点赞或取消点赞 |
+| POST | `/comments/hide` | `comments.write` | `videoId`*、`commentId`*、`action`* | 隐藏或恢复评论 |
+| POST | `/comments/delete` | `comments.write` | `commentId`* | 删除自有评论 |
+| POST | `/comments/image` | `comments.write` | 原始 JPEG 字节* | 上传评论 JPEG，使用返回的 image_uri、image_width、image_height |
+| GET | `/discovery/trending` | `read` | `personalized` | 热搜词 |
+| GET | `/discovery/keywords` | `read` | `query`*、`personalized` | 推荐搜索词 |
+| GET | `/spark/status` | `spark.read` | `itemId`* | 查询作品广告授权状态 |
+| GET | `/spark/recommend` | `spark.read` | `cursor`、`pageSize` | 查询推荐作品 |
+| POST | `/spark/setting` | `spark.write` | `itemId`*、`adPromotable`*、`authorizationDays` | 开启或关闭广告授权 |
+| POST | `/spark/authorize` | `spark.write` | `itemId`*、`authorizationDays` | 生成或延长授权码 |
+| POST | `/spark/delete` | `spark.write` | `itemId`* | 撤销作品广告授权码 |
+| GET | `/tto/prerequisites` | `tto.read` | 无 | 查询当前连接的品牌 TCM 准备状态 |
+| GET | `/tto/campaigns` | `tto.read` | `page`、`pageSize` | 查询项目和可用官方邀请链接；每页 1 至 5 条，默认 5 条 |
+| POST | `/tto/link-requests` | `tto.read` | `officialInviteLink`* | 根据官方邀请查询达人关联请求，不修改数据 |
+| POST | `/tto/join` | `tto.write` | `officialInviteLink`* | 达人加入活动 |
+| POST | `/tto/confirm` | `tto.write` | `linkRequestId`*、`action`* | 确认或拒绝达人关联请求 |
+| POST | `/disconnect` | `manage` | 无 | 解除当前连接，不撤销其他工作区的账号授权 |

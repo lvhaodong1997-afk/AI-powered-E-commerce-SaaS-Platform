@@ -166,7 +166,7 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
     private String requiredPermission(String uri) {
         if (uri.startsWith(BUSINESS)) {
             String suffix = uri.substring(BUSINESS.length());
-            return suffix.startsWith("auth/") || "connections".equals(suffix) ? "tiktok-business.auth" : "tiktok-business.publish";
+            return "tiktok-business." + TkBusinessOpenOperation.permissionFor(suffix);
         }
         if (uri.startsWith(FACEBOOK) || uri.startsWith(INSTAGRAM)) {
             String platform = uri.startsWith(FACEBOOK) ? "facebook" : "instagram";

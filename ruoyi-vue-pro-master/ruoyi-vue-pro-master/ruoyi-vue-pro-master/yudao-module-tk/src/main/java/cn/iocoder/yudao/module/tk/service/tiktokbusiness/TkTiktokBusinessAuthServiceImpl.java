@@ -47,12 +47,22 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
     private TkTiktokBusinessAuthSessionMapper authSessionMapper;
     @Resource
     private TkTiktokBusinessAccountMapper accountMapper;
+    @Resource
+    private TkBusinessOAuthGuard callbackGuard;
 
     @Override
     public TkTiktokBusinessAuthRedirectRespVO createRedirectUrl(TkTiktokBusinessAuthRedirectReqVO reqVO) {
         TkUserScope scope = dataScopeService.getCurrentScope();
         Long tenantId = resolveWritableTenantId(scope);
         Long companyId = resolveCompatibleCompanyId(reqVO.getCompanyId(), scope);
+        return createRedirect(tenantId, companyId, scope.getUserId(), "REDIRECT");
+    }
+
+    public TkTiktokBusinessAuthRedirectRespVO createRedirectForApprovedWorkspace(Long tenantId, Long companyId, Long operatorId) {
+        return createRedirect(tenantId, companyId, operatorId, TkBusinessOAuthGuard.OPEN_REDIRECT);
+    }
+
+    private TkTiktokBusinessAuthRedirectRespVO createRedirect(Long tenantId, Long companyId, Long operatorId, String authType) {
         String state = IdUtil.fastSimpleUUID();
         boolean configured = apiClient.isConfigured();
         String authorizeUrl = null;
@@ -70,8 +80,8 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
 
         TkTiktokBusinessAuthSessionDO session = TkTiktokBusinessAuthSessionDO.builder()
                 .companyId(companyId)
-                .userId(scope.getUserId())
-                .authType("REDIRECT")
+                .userId(operatorId)
+                .authType(authType)
                 .state(state)
                 .authorizeUrl(authorizeUrl)
                 .status(configured ? "WAITING" : "CONFIG_REQUIRED")
@@ -97,17 +107,20 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
         if (session == null || session.getExpireTime().isBefore(LocalDateTime.now())) {
             return TkTiktokBusinessAuthCallbackResult.of(false, "商务发布授权失败：授权会话不存在或已过期，请回到视频发布中心重新发起授权");
         }
+        if (!callbackGuard.claim(TkBusinessOAuthGuard.Kind.ORGANIC, session.getId(), session.getTenantId(), session.getCompanyId())) {
+            return TkTiktokBusinessAuthCallbackResult.of("SUCCESS".equals(session.getStatus()), "授权回调已处理或正在处理");
+        }
         if (StrUtil.isNotBlank(error)) {
             session.setStatus("FAILED");
             session.setFailReason(StrUtil.blankToDefault(errorDescription, error));
-            authSessionMapper.updateById(session);
+            TenantUtils.execute(session.getTenantId(), () -> authSessionMapper.updateById(session));
             return TkTiktokBusinessAuthCallbackResult.of(false, "商务发布授权失败：" + session.getFailReason());
         }
         String resolvedCode = StrUtil.blankToDefault(authCode, code);
         if (StrUtil.isBlank(resolvedCode)) {
             session.setStatus("FAILED");
             session.setFailReason("TikTok 未返回授权 auth_code");
-            authSessionMapper.updateById(session);
+            TenantUtils.execute(session.getTenantId(), () -> authSessionMapper.updateById(session));
             return TkTiktokBusinessAuthCallbackResult.of(false, "商务发布授权失败：未返回授权 auth_code");
         }
         try {
@@ -200,6 +213,18 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
             authSessionMapper.updateById(session);
             return;
         }
+        String accessToken = TkTiktokBusinessApiClient.firstText(data, "access_token", "accessToken");
+        String refreshToken = TkTiktokBusinessApiClient.firstText(data, "refresh_token", "refreshToken");
+        if (StrUtil.isBlank(accessToken)) throw new IllegalStateException("TikTok returned no access token");
+        TkTiktokBusinessApiClient.UserInfo userInfo = apiClient.queryUserInfo(accessToken, openId);
+        JsonNode tokenData = data;
+        callbackGuard.persist(TkBusinessOAuthGuard.Kind.ORGANIC, session.getAuthType(), session.getState(),
+                session.getTenantId(), session.getCompanyId(), session.getUserId(),
+                () -> saveAccount(session, openId, accessToken, refreshToken, tokenData, userInfo));
+    }
+
+    private void saveAccount(TkTiktokBusinessAuthSessionDO session, String openId, String accessToken,
+                             String refreshToken, JsonNode data, TkTiktokBusinessApiClient.UserInfo userInfo) {
         TkTiktokBusinessAccountDO account = accountMapper.selectByTenantIdAndOpenId(session.getTenantId(), openId);
         if (account == null) {
             account = TkTiktokBusinessAccountDO.builder()
@@ -210,9 +235,9 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
                     .status(0)
                     .build();
             account.setTenantId(session.getTenantId());
+        } else {
+            TkBusinessOAuthGuard.requireOwner(session.getTenantId(), session.getCompanyId(), account.getTenantId(), account.getCompanyId());
         }
-        String accessToken = TkTiktokBusinessApiClient.firstText(data, "access_token", "accessToken");
-        String refreshToken = TkTiktokBusinessApiClient.firstText(data, "refresh_token", "refreshToken");
         account.setScopes(StrUtil.blankToDefault(TkTiktokBusinessApiClient.firstText(data, "scope", "scopes"),
                 apiClient.getDefaultScopes()));
         account.setAccessTokenCipher(tokenCipher.encrypt(accessToken));
@@ -229,7 +254,7 @@ public class TkTiktokBusinessAuthServiceImpl implements TkTiktokBusinessAuthServ
         if (session.getUserId() != null) {
             account.setCreator(String.valueOf(session.getUserId()));
         }
-        applyUserInfo(account, apiClient.queryUserInfo(accessToken, openId));
+        applyUserInfo(account, userInfo);
         if (account.getId() == null) {
             accountMapper.insert(account);
         } else {

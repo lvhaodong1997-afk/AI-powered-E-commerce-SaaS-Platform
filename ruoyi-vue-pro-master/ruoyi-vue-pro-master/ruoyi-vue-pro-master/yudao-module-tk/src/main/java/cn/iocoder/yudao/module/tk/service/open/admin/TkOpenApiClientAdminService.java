@@ -31,7 +31,10 @@ public class TkOpenApiClientAdminService {
     private static final Set<String> SUPPORTED_PERMISSIONS = new LinkedHashSet<>(
             java.util.Arrays.asList("auth", "media", "publish", "x.auth", "x.publish", "youtube.auth", "youtube.publish",
                     "facebook.auth", "facebook.publish", "instagram.auth", "instagram.publish",
-                    "tiktok-business.auth", "tiktok-business.publish"));
+                    "tiktok-business.auth", "tiktok-business.publish", "tiktok-business.read",
+                    "tiktok-business.manage", "tiktok-business.comments.read", "tiktok-business.comments.write",
+                    "tiktok-business.spark.read", "tiktok-business.spark.write",
+                    "tiktok-business.tto.read", "tiktok-business.tto.write"));
     private final TkOpenApiClientMapper clientMapper;
     private final TkOpenApiSecretCipher secretCipher;
     private final TkOpenXProperties xProperties;

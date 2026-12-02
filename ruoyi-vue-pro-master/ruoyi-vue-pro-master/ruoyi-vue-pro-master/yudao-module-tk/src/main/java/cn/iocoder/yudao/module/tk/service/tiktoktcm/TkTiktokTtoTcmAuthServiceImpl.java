@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokTtoTcmAuthSessionMapper;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokBusinessApiClient;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessOAuthGuard;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
@@ -50,12 +51,22 @@ public class TkTiktokTtoTcmAuthServiceImpl implements TkTiktokTtoTcmAuthService 
     private TkTiktokTtoTcmAuthSessionMapper authSessionMapper;
     @Resource
     private TkTiktokTtoTcmAccountMapper accountMapper;
+    @Resource
+    private TkBusinessOAuthGuard callbackGuard;
 
     @Override
     public TkTiktokTtoTcmAuthRedirectRespVO createRedirectUrl(TkTiktokTtoTcmAuthRedirectReqVO reqVO) {
         TkUserScope scope = dataScopeService.getCurrentScope();
         Long tenantId = resolveWritableTenantId(scope);
         Long companyId = resolveCompatibleCompanyId(reqVO == null ? null : reqVO.getCompanyId(), scope);
+        return createRedirect(tenantId, companyId, scope.getUserId(), "REDIRECT");
+    }
+
+    public TkTiktokTtoTcmAuthRedirectRespVO createRedirectForApprovedWorkspace(Long tenantId, Long companyId, Long operatorId) {
+        return createRedirect(tenantId, companyId, operatorId, TkBusinessOAuthGuard.OPEN_REDIRECT);
+    }
+
+    private TkTiktokTtoTcmAuthRedirectRespVO createRedirect(Long tenantId, Long companyId, Long operatorId, String authType) {
         String state = IdUtil.fastSimpleUUID();
         boolean configured = apiClient.isTcmAuthConfigured();
         String authorizeUrl = null;
@@ -73,8 +84,8 @@ public class TkTiktokTtoTcmAuthServiceImpl implements TkTiktokTtoTcmAuthService 
 
         TkTiktokTtoTcmAuthSessionDO session = TkTiktokTtoTcmAuthSessionDO.builder()
                 .companyId(companyId)
-                .userId(scope.getUserId())
-                .authType("REDIRECT")
+                .userId(operatorId)
+                .authType(authType)
                 .state(state)
                 .authorizeUrl(authorizeUrl)
                 .status(configured ? "WAITING" : "CONFIG_REQUIRED")
@@ -82,8 +93,8 @@ public class TkTiktokTtoTcmAuthServiceImpl implements TkTiktokTtoTcmAuthService 
                 .expireTime(LocalDateTime.now().plusMinutes(SESSION_MINUTES))
                 .build();
         session.setTenantId(tenantId);
-        if (scope.getUserId() != null) {
-            session.setCreator(String.valueOf(scope.getUserId()));
+        if (operatorId != null) {
+            session.setCreator(String.valueOf(operatorId));
         }
         TenantUtils.execute(tenantId, () -> authSessionMapper.insert(session));
 
@@ -102,6 +113,9 @@ public class TkTiktokTtoTcmAuthServiceImpl implements TkTiktokTtoTcmAuthService 
         TkTiktokTtoTcmAuthSessionDO session = selectSessionByState(state);
         if (session == null || session.getExpireTime().isBefore(LocalDateTime.now())) {
             return TkTiktokTtoTcmAuthCallbackResult.of(false, "品牌 TCM 授权失败：授权会话不存在或已过期，请回到视频发布中心重新发起授权");
+        }
+        if (!callbackGuard.claim(TkBusinessOAuthGuard.Kind.BRAND_TCM, session.getId(), session.getTenantId(), session.getCompanyId())) {
+            return TkTiktokTtoTcmAuthCallbackResult.of("SUCCESS".equals(session.getStatus()), "授权回调已处理或正在处理");
         }
         if (StrUtil.isNotBlank(error)) {
             session.setStatus("FAILED");
@@ -159,6 +173,12 @@ public class TkTiktokTtoTcmAuthServiceImpl implements TkTiktokTtoTcmAuthService 
             authSessionMapper.updateById(session);
             return;
         }
+        callbackGuard.persist(TkBusinessOAuthGuard.Kind.BRAND_TCM, session.getAuthType(), session.getState(),
+                session.getTenantId(), session.getCompanyId(), session.getUserId(),
+                () -> saveAccount(session, data, accessToken, accountIds));
+    }
+
+    private void saveAccount(TkTiktokTtoTcmAuthSessionDO session, JsonNode data, String accessToken, List<String> accountIds) {
         String primaryId = accountIds.get(0);
         TkTiktokTtoTcmAccountDO account = accountMapper.selectByTcmAccountId(primaryId);
         if (account == null) {
@@ -169,6 +189,8 @@ public class TkTiktokTtoTcmAuthServiceImpl implements TkTiktokTtoTcmAuthService 
                     .status(0)
                     .build();
             account.setTenantId(session.getTenantId());
+        } else {
+            TkBusinessOAuthGuard.requireOwner(session.getTenantId(), session.getCompanyId(), account.getTenantId(), account.getCompanyId());
         }
         account.setTtoTcmAccountIds(String.join(",", accountIds));
         account.setAdvertiserIds(String.join(",", textArray(data, "advertiser_ids", "advertiserIds")));

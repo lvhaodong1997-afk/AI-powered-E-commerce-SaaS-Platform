@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.tk.controller.open.business;
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiResponse;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessOpenAuthorization;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessOpenService;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,24 @@ import java.util.List;
 @RequestMapping("/admin-api/tk/open/v1/tiktok-business")
 public class TkOpenTiktokBusinessController {
     private final TkBusinessOpenService business;
+    private final TkBusinessOpenAuthorization authorization;
+
+    @PostMapping("/auth/sessions")
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<TkBusinessOpenAuthorization.SessionView> startAuthorization(HttpServletRequest request,
+                                                                                        @RequestBody AuthStart body) {
+        return TkOpenApiResponse.success(authorization.start(request.getQueryString(), body.kind));
+    }
+
+    @GetMapping("/auth/sessions/{id}")
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<TkBusinessOpenAuthorization.SessionView> session(HttpServletRequest request,
+                                                                            @PathVariable("id") String id) {
+        return TkOpenApiResponse.success(authorization.status(request.getQueryString(), id));
+    }
+
+    @lombok.Data
+    public static class AuthStart { private String kind; }
 
     @GetMapping("/connections")
     @ApiAccessLog(enable = false)

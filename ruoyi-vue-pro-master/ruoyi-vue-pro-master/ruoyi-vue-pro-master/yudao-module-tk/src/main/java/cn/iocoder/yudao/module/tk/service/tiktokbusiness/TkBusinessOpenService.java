@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.tk.service.tiktokbusiness;
 
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokBusinessAccountDO;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.tk.framework.openapi.*;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService.Owner;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService.Task;
@@ -23,7 +24,11 @@ import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmis
 @Service
 @RequiredArgsConstructor
 public class TkBusinessOpenService {
-    private static final String OWNED = "SELECT * FROM tk_business_open_connection WHERE client_id=? AND workspace_id=? AND enabled=1";
+    private static final String WORKSPACE_ALLOWED = " AND EXISTS (SELECT 1 FROM tk_business_open_workspace w"
+            + " WHERE w.client_id=c.client_id AND w.workspace_id=c.workspace_id"
+            + " AND w.enabled=1 AND w.tenant_id=c.tenant_id AND w.company_id=c.company_id)";
+    private static final String OWNED = "SELECT c.* FROM tk_business_open_connection c"
+            + " WHERE c.client_id=? AND c.workspace_id=? AND c.enabled=1" + WORKSPACE_ALLOWED;
     private final JdbcTemplate jdbc;
     private final TkBusinessSubmissionService submissions;
     private final TkTiktokBusinessCenterServiceImpl center;
@@ -63,19 +68,56 @@ public class TkBusinessOpenService {
         List<String> ids = request.mediaIds == null ? Collections.emptyList() : new ArrayList<>(request.mediaIds);
         boolean linking = LINK.equals(request.operation);
         String type = request.mediaType == null ? "VIDEO" : request.mediaType;
+        int sources = (ids.isEmpty() ? 0 : 1) + (request.generationTaskId == null ? 0 : 1) + (request.verifiedVideoUrl == null ? 0 : 1);
+        if ((request.options != null && !PURE.equals(request.operation))
+                || (!"VIDEO".equals(type) && (request.generationTaskId != null || request.verifiedVideoUrl != null))) {
+            throw invalid("Publishing options apply to organic publishing; external video sources require VIDEO");
+        }
         if (linking) {
-            if (!ids.isEmpty() || request.postId == null || request.mediaType != null || request.caption != null) {
+            if (sources != 0 || request.postId == null || request.mediaType != null || request.caption != null) {
                 throw invalid("Existing link requires postId and invitation only");
             }
-        } else if (ids.isEmpty() || ("VIDEO".equals(type) && ids.size() != 1) || request.postId != null
+        } else if (sources != 1 || ("VIDEO".equals(type) && ids.size() > 1) || request.postId != null
                 || (ATTACH.equals(request.operation) && !"VIDEO".equals(type))
                 || (PURE.equals(request.operation) && request.officialInviteLink != null)) {
             throw invalid("Invalid media, invitation or postId for this publishing operation");
         }
         String caption = trim(request.caption);
-        return submissions.submit(connection.owner(), request.idempotencyKey, request.operation,
-                Arrays.asList(connection.id, ids, invite, caption, request.postId, type),
-                () -> mediaUrls(connection, ids, type), invite, caption, request.postId, type);
+        if (request.options != null) {
+            PublishOptions o = request.options;
+            boolean photo = "PHOTO".equals(type);
+            if ((photo && (o.isAiGenerated != null || o.disableDuet != null || o.disableStitch != null
+                    || o.thumbnailOffset != null || o.customThumbnailMediaId != null))
+                    || (!photo && (o.photoCoverIndex != null || o.autoAddMusic != null || o.title != null || o.privacyLevel != null))
+                    || (o.photoCoverIndex != null && o.photoCoverIndex >= ids.size())
+                    || (o.thumbnailOffset != null && o.customThumbnailMediaId != null)) {
+                throw invalid("Options do not match the selected media type");
+            }
+        }
+        List<Object> fingerprint = new ArrayList<>(Arrays.asList(connection.id, ids, invite, caption, request.postId, type));
+        if (request.options != null || sources == 1 && ids.isEmpty()) {
+            fingerprint.addAll(Arrays.asList(request.generationTaskId, request.verifiedVideoUrl, request.options));
+        }
+        String kind = request.options != null && Boolean.TRUE.equals(request.options.draft) ? DRAFT : request.operation;
+        return submissions.submit(connection.owner(), request.idempotencyKey, kind, fingerprint,
+                () -> resolveMedia(connection, request, ids, type), invite, caption, request.postId, type,
+                request.options, () -> request.options == null || request.options.customThumbnailMediaId == null ? null
+                        : mediaUrls(connection, Collections.singletonList(request.options.customThumbnailMediaId), "PHOTO").get(0));
+    }
+
+    private List<String> resolveMedia(Connection c, Publish request, List<String> ids, String type) {
+        if (request.generationTaskId == null && request.verifiedVideoUrl == null) return mediaUrls(c, ids, type);
+        Long generation = request.generationTaskId == null ? null : Long.valueOf(request.generationTaskId);
+        if (generation != null && jdbc.queryForList("SELECT generation_id FROM tk_business_open_ready_video"
+                + " WHERE connection_id=? AND generation_id=?", Long.class, c.id, generation).isEmpty()) throw missing();
+        if (generation == null) {
+            boolean mapped = jdbc.queryForList("SELECT media_id FROM tk_business_open_media WHERE connection_id=?"
+                    + " AND media_type='VIDEO' AND BINARY media_url=BINARY ?", String.class, c.id, request.verifiedVideoUrl).size() > 0;
+            if (!mapped) throw missing();
+            return Collections.singletonList(request.verifiedVideoUrl);
+        }
+        return Collections.singletonList(TenantUtils.execute(c.tenant,
+                () -> center.resolveAttachmentVideo(generation, null, c.tenant, c.company)));
     }
 
     public Task status(String query, String id) {
@@ -83,7 +125,7 @@ public class TkBusinessOpenService {
         List<String> connectionIds = jdbc.queryForList("SELECT connection_id FROM tk_business_open_connection c"
                 + " JOIN tk_business_submission s ON c.account_id=s.account_id AND c.tenant_id=s.tenant_id"
                 + " AND c.company_id=s.company_id WHERE s.id=? AND s.owner_key=? AND c.client_id=? AND c.workspace_id=?"
-                + " AND c.enabled=1", String.class, id, scope.key(), scope.client, scope.workspace);
+                + " AND c.enabled=1" + WORKSPACE_ALLOWED, String.class, id, scope.key(), scope.client, scope.workspace);
         if (connectionIds.size() != 1) throw missing();
         return submissions.status(connection(scope, connectionIds.get(0)).owner(), id);
     }
@@ -103,13 +145,14 @@ public class TkBusinessOpenService {
         try {
             TkTiktokBusinessAccountDO account = submissions.account(connection.owner());
             return new ConnectionView(connection.id, account.getDisplayName(), account.getUsername(), "AUTHORIZED",
-                    cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules.hasPublishScope(account.getScopes()));
+                    cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules.hasPublishScope(account.getScopes()),
+                    cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules.hasScope(account.getScopes(), "video.upload"));
         } catch (TkOpenApiException ex) {
-            return new ConnectionView(connection.id, null, null, "UNAVAILABLE", false);
+            return new ConnectionView(connection.id, null, null, "UNAVAILABLE", false, false);
         }
     }
 
-    private Connection connection(Scope scope, String id) {
+    Connection connection(Scope scope, String id) {
         return jdbc.query(OWNED + " AND connection_id=?", CONNECTION, scope.client, scope.workspace, id)
                 .stream().findFirst().orElseThrow(TkBusinessSubmissionService::missing);
     }
@@ -144,7 +187,7 @@ public class TkBusinessOpenService {
     }
 
     @RequiredArgsConstructor
-    private static class Connection {
+    static class Connection {
         final String id;
         final Scope scope;
         final long tenant, company, account;
@@ -152,7 +195,7 @@ public class TkBusinessOpenService {
     }
 
     @lombok.Value
-    public static class ConnectionView { String connectionId, displayName, username, authorization; boolean canPublish; }
+    public static class ConnectionView { String connectionId, displayName, username, authorization; boolean canPublish, canDraft; }
 
     @lombok.Value
     public static class MediaView { String mediaId, mediaType; }
@@ -167,10 +210,25 @@ public class TkBusinessOpenService {
         @Pattern(regexp = "[0-9]{1,32}") private String postId;
         @Size(max = 4000) private String caption;
         @NotBlank @Pattern(regexp = "[A-Za-z0-9._:-]{1,128}") private String idempotencyKey;
+        @Pattern(regexp = "[1-9][0-9]{0,17}") private String generationTaskId;
+        @Size(max = 2048) private String verifiedVideoUrl;
+        @javax.validation.Valid private PublishOptions options;
+    }
+
+    @Data
+    public static class PublishOptions {
+        private Boolean draft, isAiGenerated, autoAddMusic, disableComment, disableDuet, disableStitch;
+        @Size(max = 200) String title, locationName;
+        @Pattern(regexp = "[0-9]{1,32}") String locationId;
+        @Pattern(regexp = "PUBLIC_TO_EVERYONE|MUTUAL_FOLLOW_FRIENDS|FOLLOWER_OF_CREATOR|SELF_ONLY") String privacyLevel;
+        @javax.validation.constraints.Min(0) Integer photoCoverIndex;
+        @javax.validation.constraints.Min(0) Integer thumbnailOffset;
+        @Pattern(regexp = "bizmedia_[0-9a-f]{32}") String customThumbnailMediaId;
+        @Size(max = 10) List<@NotBlank @Size(max = 100) String> hashtags;
     }
 
     @RequiredArgsConstructor
-    private static class BinaryMedia implements MultipartFile {
+    static class BinaryMedia implements MultipartFile {
         final String type;
         final byte[] content;
         @Override public String getName() { return "file"; }
