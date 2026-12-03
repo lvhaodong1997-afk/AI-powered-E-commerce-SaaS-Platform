@@ -1,5 +1,7 @@
 # TikTok 商务发布 OpenAPI
 
+当前契约：OpenAPI 2.9.0。新能力是否可用取决于目标环境版本及客户端权限。
+
 本接口调用 TikTok API for Business (Organic)，不是 `/tiktok/` Content Posting 或 TikTok Shop。
 
 新接入使用 `/admin-api/tk/open/v2/tiktok-business`。即映只调用 TK，不配置 TikTok 应用，不接 TikTok 回调，也不接触平台令牌。下面的工作区审批和人工绑号只适用于旧版 v1。
@@ -27,6 +29,17 @@
 | `DELETE /video-uploads/{connection}/{key}` | 空请求体。取消未完成上传；不会删除已完成媒体。 |
 
 会话自创建起 24 小时内有效。续传必须使用同一文件、连接与键，每次 HTTP 重试须使用新的 HMAC nonce。到期后重新选键；已返回的 `mediaId` 不随会话过期。把 `mediaId` 放进原 `POST /publish/tasks` 的 `mediaIds`，可用于纯视频发布或发布并挂载。`READY` 只代表视频上传完成。
+
+### v2 已有 OSS 视频
+
+两种方式均要求 `tiktok-business.publish`，且需由 TK 为调用方单独开通 OSS 直连白名单。仍不传 TK 工作区或租户。调用方应在自己的后端校验用户对连接及源素材的访问权，不接收任意公网 URL。
+
+| 场景 | 方法与请求 | 结果 |
+| --- | --- | --- |
+| 只登记素材 | `POST /media/{connectionId}/video-url`，JSON `{"url":"https://tkpublish.fnn.net.cn/TK/example.mp4","fileSize":12345678}` | 仅接受该已验证发布域的 `/TK/` MP4，不带查询或片段。TK 检查可读性、`video/mp4` 和实际字节数（1 至 500,000,000，须与请求一致）。`code=0` 返回 `data.mediaId`、`data.mediaType=VIDEO`，同一连接与 URL 重试返回同一 `mediaId`；不发帖。 |
+| 用户确认后提交任务 | `POST /publish/tasks`，例如 `{"connectionId":"bizconn_0123456789abcdef0123456789abcdef","operation":"PUBLISH","mediaType":"VIDEO","ossVideoUrl":"https://<配置的OSS源站>/TK/example.mp4","idempotencyKey":"order-video-1"}` | v2 专用。传已配置的 OSS 源站 HTTPS 地址，TK 去掉查询参数并映射到已验证发布域，检查 MP4 可读且不超过 500 MB。无需 `mediaId` 或 `fileSize`；`ossVideoUrl` 与 `mediaIds`、`generationTaskId`、`verifiedVideoUrl` 互斥。不适用于图文或 `LINK_EXISTING`；发布并挂载仍需 `officialInviteLink`。 |
+
+未开通返回 `403 BUSINESS_DIRECT_VIDEO_NOT_ENABLED`；URL 不合规返回 `400 BUSINESS_REQUEST_INVALID`；不可读取或大小、类型不匹配返回 `503 BUSINESS_DIRECT_VIDEO_UNAVAILABLE`。无可登记的 OSS 素材时，可在提交任务前用 64 MiB 分片上传，再按 `mediaIds` 发布。提交任务后超时或返回 `UNKNOWN`，先查询原任务或以同一请求和同一业务幂等键重试，不要换来源或换键再发。每次 HTTP 请求使用新签名 nonce。
 
 ### v1 兼容流程
 
