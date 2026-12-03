@@ -2,8 +2,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v2.3 |
-| 整理日期 | 2026-11-28 |
+| 文档版本 | v2.4 |
+| 机读契约 | OpenAPI 2.9.0 |
+| 整理日期 | 2026-12-03 |
 | 适用对象 | 需要通过 API 集成本平台的合作方 / 客户后端、本平台开发与运维 |
 | 依据 | 仓库当前源码（`yudao-module-tk` 控制器、VO、鉴权过滤器、错误码常量）与 `docs/` 既有交付文档 |
 | 交付物 | 本文（人读）、[`tk-platform-openapi.json`](tk-platform-openapi.json)（机读）、[`tk-platform-api.html`](tk-platform-api.html)（单页阅读版）、`build_html.py`（HTML 构建脚本） |
