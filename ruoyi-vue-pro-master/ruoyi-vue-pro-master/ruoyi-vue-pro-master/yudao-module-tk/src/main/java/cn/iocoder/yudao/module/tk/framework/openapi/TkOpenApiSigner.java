@@ -16,11 +16,15 @@ public final class TkOpenApiSigner {
 
     public static String canonicalRequest(String method, String requestTarget, String timestamp,
                                           String nonce, byte[] body) {
+        return canonicalDigest(method, requestTarget, timestamp, nonce, sha256Hex(body));
+    }
+
+    static String canonicalDigest(String method, String requestTarget, String timestamp, String nonce, String digest) {
         return method.toUpperCase(Locale.ROOT) + "\n"
                 + requestTarget + "\n"
                 + timestamp + "\n"
                 + nonce + "\n"
-                + sha256Hex(body == null ? new byte[0] : body);
+                + digest;
     }
 
     public static String hmacBase64(String secret, String content) {

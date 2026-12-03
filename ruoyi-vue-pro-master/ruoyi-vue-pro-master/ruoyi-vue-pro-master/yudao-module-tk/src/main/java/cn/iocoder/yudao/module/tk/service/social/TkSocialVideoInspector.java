@@ -90,6 +90,14 @@ public class TkSocialVideoInspector {
     }
     public Metadata inspect(Path video) { return parse(probe(video)); }
 
+    public void requireVideoTrack(Path video) {
+        for (JsonNode stream : probe(video).path("streams")) {
+            if ("video".equals(stream.path("codec_type").asText()) && !stream.path("codec_name").asText().isEmpty()
+                    && stream.path("width").asInt() > 0 && stream.path("height").asInt() > 0) return;
+        }
+        throw new IllegalArgumentException("MP4 does not contain a readable video track");
+    }
+
     /** The source is never modified. Caller owns both source and output lifecycle. */
     public Path prepareForPublish(Path source, Path output) {
         if (source.equals(output)) throw new IllegalArgumentException("发布副本不得覆盖源文件");

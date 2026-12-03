@@ -29,6 +29,10 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
     public static final String HEADER_NONCE = "X-TK-Nonce";
     public static final String HEADER_REQUEST_ID = "X-TK-Request-Id";
     public static final String HEADER_SIGNATURE = "X-TK-Signature";
+    public static final String HEADER_CONTENT_SHA256 = "X-TK-Content-SHA256";
+    public static final String VERIFIED_CHUNK_DIGEST = TkOpenApiAuthenticationFilter.class.getName() + ".chunkDigest";
+    private static final java.util.regex.Pattern BUSINESS_VIDEO_PART = java.util.regex.Pattern.compile(BUSINESS_RELAY
+            + "video-uploads/bizconn_[0-9a-f]{32}/[0-9a-f]{64}/chunks/[0-7]");
 
     private final TkOpenApiAuthenticationService authenticationService;
     private final TkOpenApiRequestLogMapper requestLogMapper;
@@ -81,6 +85,26 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
         String errorCode = null;
         response.setHeader(HEADER_REQUEST_ID, requestId);
         try {
+            if (isBusinessVideoPart(request)) {
+                if (request.getQueryString() != null) {
+                    throw TkOpenApiException.badRequest("BUSINESS_VIDEO_UPLOAD_INVALID", "Video chunks do not accept a query string");
+                }
+                if (clientId == null || request.getHeader(HEADER_SIGNATURE) == null) {
+                    throw TkOpenApiException.unauthorized("OPEN_API_AUTH_HEADER_MISSING", "required authentication header is missing");
+                }
+                String digest = request.getHeader(HEADER_CONTENT_SHA256);
+                if (digest == null || !digest.matches("[0-9a-f]{64}")) {
+                    throw TkOpenApiException.badRequest("BUSINESS_VIDEO_DIGEST_REQUIRED", "Provide the lowercase SHA-256 of the chunk");
+                }
+                TkOpenApiPrincipal principal = authenticationService.authenticateDigest(new TkOpenApiAuthRequest(
+                        clientId, request.getHeader(HEADER_TIMESTAMP), request.getHeader(HEADER_NONCE),
+                        request.getHeader(HEADER_SIGNATURE), request.getMethod(), requestTarget,
+                        null, clientIp, "tiktok-business.publish"), digest);
+                TkOpenApiContext.set(principal, requestId, true);
+                request.setAttribute(VERIFIED_CHUNK_DIGEST, digest);
+                filterChain.doFilter(request, response);
+                return;
+            }
             TkOpenApiCachedBodyRequest cachedRequest = cacheBody(request);
             TkOpenApiPrincipal principal = authenticationService.authenticate(new TkOpenApiAuthRequest(
                     clientId, request.getHeader(HEADER_TIMESTAMP), request.getHeader(HEADER_NONCE),
@@ -100,6 +124,10 @@ public class TkOpenApiAuthenticationFilter extends OncePerRequestFilter {
             saveRequestLog(requestId, clientId, request.getMethod(), requestTarget, response.getStatus(), errorCode,
                     System.currentTimeMillis() - started, clientIp);
         }
+    }
+
+    static boolean isBusinessVideoPart(HttpServletRequest request) {
+        return "PUT".equals(request.getMethod()) && BUSINESS_VIDEO_PART.matcher(request.getRequestURI()).matches();
     }
 
     private TkOpenApiCachedBodyRequest cacheBody(HttpServletRequest request) throws IOException {

@@ -52,13 +52,28 @@ public class TkBusinessOpenService {
         if (content == null || content.length > 8 * 1024 * 1024 || !matchesMedia(type, content)) {
             throw invalid("Upload must be an MP4 or JPEG matching the media type, at most 8 MiB");
         }
+        return saveMedia(connection, type, new BinaryMedia(type, content));
+    }
+
+    private MediaView saveMedia(Connection connection, String type, MultipartFile file) {
         String url;
         try {
-            url = center.uploadScopedMedia(new BinaryMedia(type, content), connection.tenant, connection.company).getUrl();
+            url = center.uploadScopedMedia(file, connection.tenant, connection.company).getUrl();
         } catch (RuntimeException ex) {
             throw TkOpenApiException.unavailable("BUSINESS_STORAGE_UNAVAILABLE", "Business media upload failed");
         }
-        String id = TkOpenApiIds.next("bizmedia");
+        return recordMedia(connection, TkOpenApiIds.next("bizmedia"), url, type);
+    }
+
+    String archiveVideo(Connection connection, MultipartFile file, String objectId) {
+        try {
+            return center.uploadScopedMedia(file, connection.tenant, connection.company, objectId).getUrl();
+        } catch (RuntimeException ex) {
+            throw TkOpenApiException.unavailable("BUSINESS_STORAGE_UNAVAILABLE", "Business media upload failed");
+        }
+    }
+
+    MediaView recordMedia(Connection connection, String id, String url, String type) {
         jdbc.update("INSERT INTO tk_business_open_media (media_id,connection_id,media_url,media_type) VALUES (?,?,?,?)",
                 id, connection.id, url, type);
         return new MediaView(id, type);

@@ -12,7 +12,21 @@
 2. `POST /auth/sessions` 发送 `kind: ORGANIC` 或 `kind: BRAND_TCM`，获得 `sessionId`、`authorizeUrl`、`state`、`expiresAt`（UTC ISO 8601）。只用 `authorizeUrl` 本地生成二维码，并保留“在浏览器打开”入口。不要把链接发送给第三方制码网站，也不要写入日志。
 3. 用户用手机扫码并在 TikTok 官方页面确认。TikTok 回调 TK；即映签名调用 `GET /auth/sessions/{id}`，等待 `SUCCESS`、`FAILED` 或 `EXPIRED`。建议每 3 至 5 秒查询，终态或到期停止；过期时创建新会话。用户扫码本身不是授权成功。
 4. `ORGANIC` 成功返回 `connectionId`，直接用于该客户端名下的视频、图文及其他商务接口；`BRAND_TCM` 成功返回 `brandConnectionId`，通过查询参数传给 `GET /connections/{id}/tto/campaigns`（必传）或 `tto/prerequisites`（可选）。无需 TK 人工绑号。即映需自行校验当前用户能操作的会话和连接，不应把整个 API 客户端的账号列表直接暴露给所有用户。
-5. 下方 v1 表中的路径、权限及请求体，v2 仍可按相同方式使用，但不传 `workspaceId`。历史 v1 任务按旧路径查询，不会自动迁移或重新发布。v2 使用外部素材的 `mediaId`；依赖 TK 内部成片分配的能力不作为即映接入前置条件。当前签名直传仍限制单文件 8 MiB。
+5. 下方 v1 表中的路径、权限及请求体，v2 仍可按相同方式使用，但不传 `workspaceId`。历史 v1 任务按旧路径查询，不会自动迁移或重新发布。v2 使用外部素材的 `mediaId`；依赖 TK 内部成片分配的能力不作为即映接入前置条件。旧签名直传仍限制单文件 8 MiB，商务 v2 视频分片支持 500 MB。
+
+### v2 商务视频分片上传
+
+单个 MP4 最大 **500,000,000 字节**。每片 **64 MiB（67,108,864 字节）**，末片按文件剩余字节数发送。满 500 MB 一共 8 片，末片 30,237,952 字节。原视频、图文和评论图片直传接口的大小限制不变。以下接口均使用 `tiktok-business.publish` HMAC，不传工作区或租户；路径基址为 `/admin-api/tk/open/v2/tiktok-business`。
+
+| 方法和路径 | 请求及用途 |
+| --- | --- |
+| `POST /video-uploads/{connection}/{key}` | `{"fileSize":500000000}`。`connection` 为授权的 `connectionId`；`key` 为客户端生成并保留的 64 位小写十六进制上传键，同一连接下一个键绑定一个文件大小。返回 `uploadId`、`state`、`fileSize`、`chunkSize`、`totalChunks`、`uploadedChunks`、`mediaId`、`expiresAt`。后续路径使用原 `key`，不是 `uploadId`。 |
+| `GET /video-uploads/{connection}/{key}` | 空请求体。查询 `uploadedChunks`（从 0 开始）或已完成的 `mediaId`。 |
+| `PUT /video-uploads/{connection}/{key}/chunks/{index}` | `application/octet-stream` 原始字节，同时发送 `X-TK-Content-SHA256`（该片实际字节的 64 位小写 SHA-256）。签名原文最后一行仍为请求体 SHA-256。TK 流式核对正文与该摘要，同一片可用相同内容重试，内容冲突返回 409。 |
+| `POST /video-uploads/{connection}/{key}/complete` | 空请求体。TK 校验分片、总长度和 MP4 容器，归档后返回 `READY` 和连接专属 `mediaId`。重复完成返回原媒体 ID。超时先查询状态；未完成可用同一键重试。 |
+| `DELETE /video-uploads/{connection}/{key}` | 空请求体。取消未完成上传；不会删除已完成媒体。 |
+
+会话自创建起 24 小时内有效。续传必须使用同一文件、连接与键，每次 HTTP 重试须使用新的 HMAC nonce。到期后重新选键；已返回的 `mediaId` 不随会话过期。把 `mediaId` 放进原 `POST /publish/tasks` 的 `mediaIds`，可用于纯视频发布或发布并挂载。`READY` 只代表视频上传完成。
 
 ### v1 兼容流程
 

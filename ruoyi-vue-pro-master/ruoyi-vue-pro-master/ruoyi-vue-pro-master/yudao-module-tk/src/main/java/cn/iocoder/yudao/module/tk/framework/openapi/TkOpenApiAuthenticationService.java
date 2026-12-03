@@ -36,6 +36,10 @@ public class TkOpenApiAuthenticationService {
     }
 
     public TkOpenApiPrincipal authenticate(TkOpenApiAuthRequest request) {
+        return authenticateDigest(request, null);
+    }
+
+    TkOpenApiPrincipal authenticateDigest(TkOpenApiAuthRequest request, String digest) {
         validateHeaders(request);
         validateTimestamp(request.getTimestamp());
         TkOpenApiClientDO client = clientMapper.selectByClientId(request.getClientId());
@@ -45,8 +49,9 @@ public class TkOpenApiAuthenticationService {
         if (!TkOpenApiIpMatcher.matches(client.getAllowedIps(), request.getClientIp())) {
             throw TkOpenApiException.forbidden("OPEN_API_IP_NOT_ALLOWED", "client IP is not allowed");
         }
-        String canonical = TkOpenApiSigner.canonicalRequest(request.getMethod(), request.getRequestTarget(),
-                request.getTimestamp(), request.getNonce(), request.getBody());
+        String canonical = digest == null ? TkOpenApiSigner.canonicalRequest(request.getMethod(), request.getRequestTarget(),
+                request.getTimestamp(), request.getNonce(), request.getBody()) : TkOpenApiSigner.canonicalDigest(
+                request.getMethod(), request.getRequestTarget(), request.getTimestamp(), request.getNonce(), digest);
         String expected = TkOpenApiSigner.hmacBase64(decryptSecret(client.getClientSecretCipher()), canonical);
         if (!TkOpenApiSigner.matches(expected, request.getSignature())) {
             throw TkOpenApiException.unauthorized("OPEN_API_SIGNATURE_INVALID", "request signature is invalid");

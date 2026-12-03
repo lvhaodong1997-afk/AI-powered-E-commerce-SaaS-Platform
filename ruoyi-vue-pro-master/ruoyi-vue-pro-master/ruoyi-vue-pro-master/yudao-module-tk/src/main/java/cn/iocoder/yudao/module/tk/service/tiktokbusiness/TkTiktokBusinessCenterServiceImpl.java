@@ -179,6 +179,11 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     }
 
     public TkTiktokBusinessCenterMediaUploadRespVO uploadScopedMedia(MultipartFile file, Long tenantId, Long companyId) {
+        return uploadScopedMedia(file, tenantId, companyId, UUID.randomUUID().toString());
+    }
+
+    TkTiktokBusinessCenterMediaUploadRespVO uploadScopedMedia(MultipartFile file, Long tenantId, Long companyId, String objectId) {
+        if (!objectId.matches("[0-9a-f-]{32,36}")) throw new IllegalArgumentException("Invalid upload object ID");
         if (file == null || file.isEmpty()) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "请选择要上传的文件");
         }
@@ -211,7 +216,7 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         String prefix = StrUtil.removeSuffix(StrUtil.blankToDefault(
                 ossObjectStorageService.publishConfig().getUploadPathPrefix(), "tk"), "/");
         String key = prefix + "/" + tenantId + "/" + companyId
-                + "/business-publish/" + UUID.randomUUID() + "." + ext;
+                + "/business-publish/" + objectId + "." + ext;
         target.validateOwnedKey(key, tenantId, companyId);
         Path temp = null;
         boolean uploaded = false;
