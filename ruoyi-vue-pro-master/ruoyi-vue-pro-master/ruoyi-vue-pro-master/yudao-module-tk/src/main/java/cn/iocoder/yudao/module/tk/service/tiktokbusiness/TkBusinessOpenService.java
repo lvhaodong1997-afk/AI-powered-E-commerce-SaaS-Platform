@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionSer
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService.Task;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,9 @@ import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Pattern;
 import javax.validation.constraints.Size;
 import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
 
@@ -35,6 +39,8 @@ public class TkBusinessOpenService {
     private final JdbcTemplate jdbc;
     private final TkBusinessSubmissionService submissions;
     private final TkTiktokBusinessCenterServiceImpl center;
+    @Value("${tk.business-direct-video-clients:${TK_BUSINESS_DIRECT_VIDEO_CLIENTS:}}")
+    private String directVideoClients = "";
 
     public List<ConnectionView> connections(String query) {
         Scope scope = scope(query, "auth");
@@ -53,6 +59,65 @@ public class TkBusinessOpenService {
             throw invalid("Upload must be an MP4 or JPEG matching the media type, at most 8 MiB");
         }
         return saveMedia(connection, type, new BinaryMedia(type, content));
+    }
+
+    public MediaView registerVideoUrl(String query, String connectionId, VideoUrl request) {
+        Scope scope = scope(query, "publish");
+        if (!scope.relay() || Arrays.stream(directVideoClients.split(",")).map(String::trim).noneMatch(scope.client::equals)) {
+            throw TkOpenApiException.forbidden("BUSINESS_DIRECT_VIDEO_NOT_ENABLED", "Direct video registration is not enabled");
+        }
+        Connection connection = connection(scope, connectionId);
+        submissions.account(connection.owner());
+        URI url = directVideoUrl(request.url, request.fileSize);
+        verifyDirectVideo(url, request.fileSize);
+        String value = url.toASCIIString();
+        String id = "bizmedia_" + UUID.nameUUIDFromBytes(("direct-video\n" + connection.id + "\n" + value)
+                .getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+        try {
+            return recordMedia(connection, id, value, "VIDEO");
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            if (!mediaUrls(connection, Collections.singletonList(id), "VIDEO").get(0).equals(value)) throw missing();
+            return new MediaView(id, "VIDEO");
+        }
+    }
+
+    static URI directVideoUrl(String value, long fileSize) {
+        URI url;
+        try { url = URI.create(value == null ? "" : value); }
+        catch (IllegalArgumentException ex) { throw invalid("Invalid direct video URL"); }
+        String path = url.getPath();
+        if (value == null || value.length() > 2048 || fileSize < 1 || fileSize > 500_000_000L
+                || !"https".equals(url.getScheme()) || !"tkpublish.fnn.net.cn".equals(url.getRawAuthority())
+                || url.getRawQuery() != null || url.getRawFragment() != null || path == null
+                || !path.startsWith("/TK/") || !path.toLowerCase(Locale.ROOT).endsWith(".mp4")
+                || path.matches(".*(?:/\\.{1,2}/|//).*") || path.indexOf('\\') >= 0 || path.indexOf('%') >= 0
+                || path.codePoints().anyMatch(Character::isISOControl)) {
+            throw invalid("Invalid direct video URL or file size");
+        }
+        return url;
+    }
+
+    private static void verifyDirectVideo(URI url, long size) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) url.toURL().openConnection();
+            connection.setConnectTimeout(4000);
+            connection.setReadTimeout(5000);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("HEAD");
+            if (connection.getResponseCode() == 200 && connection.getContentLengthLong() == size
+                    && "video/mp4".equalsIgnoreCase(connection.getContentType())) return;
+        } catch (IOException ignored) {
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        throw TkOpenApiException.unavailable("BUSINESS_DIRECT_VIDEO_UNAVAILABLE", "Direct video is not readable with the expected size and type");
+    }
+
+    @Data
+    public static class VideoUrl {
+        private String url;
+        private long fileSize;
     }
 
     private MediaView saveMedia(Connection connection, String type, MultipartFile file) {

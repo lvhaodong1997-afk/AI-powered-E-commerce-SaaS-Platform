@@ -58,6 +58,13 @@ public class TkOpenTiktokBusinessController {
         return TkOpenApiResponse.success(business.upload(request.getQueryString(), connectionId, type, content));
     }
 
+    @PostMapping(value = "/media/{connectionId}/video-url", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<TkBusinessOpenService.MediaView> registerVideoUrl(HttpServletRequest request,
+            @PathVariable("connectionId") String connectionId, @RequestBody TkBusinessOpenService.VideoUrl body) {
+        return TkOpenApiResponse.success(business.registerVideoUrl(request.getQueryString(), connectionId, body));
+    }
+
     @PostMapping("/publish/tasks")
     @ApiAccessLog(enable = false)
     public TkOpenApiResponse<TkBusinessSubmissionService.Task> create(HttpServletRequest request,

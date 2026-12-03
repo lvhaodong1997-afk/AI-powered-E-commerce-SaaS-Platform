@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.tk.framework.openapi;
 
 import cn.iocoder.yudao.module.tk.controller.open.business.TkOpenTiktokBusinessOperationsController;
+import cn.iocoder.yudao.module.tk.controller.open.business.TkOpenTiktokBusinessController;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessOpenService;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessOpenAuthorization;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessOpenOperations;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -15,6 +18,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class TkBusinessOpenApiRoutingTest {
+    @Test
+    void directVideoRegistrationUsesTheSignedBusinessPublishRoute() throws Exception {
+        String path = "/admin-api/tk/open/v2/tiktok-business/media/bizconn_0123456789abcdef0123456789abcdef/video-url";
+        TkOpenApiAuthenticationFilter filter = new TkOpenApiAuthenticationFilter(null, null, 8388608);
+        assertFalse(filter.shouldNotFilter(new MockHttpServletRequest("POST", path)));
+        assertEquals("tiktok-business.publish", ReflectionTestUtils.invokeMethod(filter, "requiredPermission", path));
+        MockMvcBuilders.standaloneSetup(new TkOpenTiktokBusinessController(mock(TkBusinessOpenService.class),
+                mock(TkBusinessOpenAuthorization.class))).build().perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                .content("{}")).andExpect(status().isOk());
+    }
     @Test
     void relayAuthorizationAndPublishingAreSigned() {
         TkOpenApiAuthenticationFilter filter = new TkOpenApiAuthenticationFilter(null, null, 8388608);
