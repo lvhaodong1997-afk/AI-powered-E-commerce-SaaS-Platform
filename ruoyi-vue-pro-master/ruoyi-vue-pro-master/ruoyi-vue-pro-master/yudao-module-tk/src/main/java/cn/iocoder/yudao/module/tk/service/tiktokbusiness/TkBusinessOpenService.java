@@ -63,9 +63,7 @@ public class TkBusinessOpenService {
 
     public MediaView registerVideoUrl(String query, String connectionId, VideoUrl request) {
         Scope scope = scope(query, "publish");
-        if (!scope.relay() || Arrays.stream(directVideoClients.split(",")).map(String::trim).noneMatch(scope.client::equals)) {
-            throw TkOpenApiException.forbidden("BUSINESS_DIRECT_VIDEO_NOT_ENABLED", "Direct video registration is not enabled");
-        }
+        requireDirectVideoClient(scope);
         Connection connection = connection(scope, connectionId);
         submissions.account(connection.owner());
         URI url = directVideoUrl(request.url, request.fileSize);
@@ -79,6 +77,27 @@ public class TkBusinessOpenService {
             if (!mediaUrls(connection, Collections.singletonList(id), "VIDEO").get(0).equals(value)) throw missing();
             return new MediaView(id, "VIDEO");
         }
+    }
+
+    private void requireDirectVideoClient(Scope scope) {
+        if (!scope.relay() || Arrays.stream(directVideoClients.split(",")).map(String::trim).noneMatch(scope.client::equals)) {
+            throw TkOpenApiException.forbidden("BUSINESS_DIRECT_VIDEO_NOT_ENABLED", "Direct video is not enabled");
+        }
+    }
+
+    static URI mapOssVideoUrl(String value, String property, String origin) {
+        try {
+            URI raw = URI.create(value);
+            String host = origin.contains("://") ? URI.create(origin).getHost() : origin;
+            if (value.length() <= 2048 && "https".equals(raw.getScheme()) && host.equalsIgnoreCase(raw.getRawAuthority())
+                    && raw.getRawFragment() == null && raw.getRawPath() != null) {
+                String unsigned = "https://" + host + raw.getRawPath();
+                String mapped = TkTiktokBusinessOrganicPublishRules.requireVerifiedMediaUrl(unsigned, property, origin);
+                if (!mapped.equals(unsigned)) return directVideoUrl(mapped, 1);
+            }
+        } catch (IllegalArgumentException ignored) {
+        }
+        throw invalid("Invalid OSS video URL");
     }
 
     static URI directVideoUrl(String value, long fileSize) {
@@ -105,8 +124,11 @@ public class TkBusinessOpenService {
             connection.setReadTimeout(5000);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("HEAD");
-            if (connection.getResponseCode() == 200 && connection.getContentLengthLong() == size
-                    && "video/mp4".equalsIgnoreCase(connection.getContentType())) return;
+            if (connection.getResponseCode() == 200) {
+                long length = connection.getContentLengthLong();
+                if (length > 0 && length <= 500_000_000L && (size == 0 || length == size)
+                        && "video/mp4".equalsIgnoreCase(connection.getContentType())) return;
+            }
         } catch (IOException ignored) {
         } finally {
             if (connection != null) connection.disconnect();
@@ -145,15 +167,18 @@ public class TkBusinessOpenService {
     }
 
     public Task create(String query, Publish request, String headerKey) {
-        Connection connection = connection(scope(query, "publish"), request.connectionId);
+        Scope scope = scope(query, "publish");
+        if (request.ossVideoUrl != null) requireDirectVideoClient(scope);
+        Connection connection = connection(scope, request.connectionId);
         if (headerKey != null && !headerKey.equals(request.idempotencyKey)) throw invalid("Idempotency keys do not match");
         String invite = PURE.equals(request.operation) ? null : officialInvite(request.officialInviteLink);
         List<String> ids = request.mediaIds == null ? Collections.emptyList() : new ArrayList<>(request.mediaIds);
         boolean linking = LINK.equals(request.operation);
         String type = request.mediaType == null ? "VIDEO" : request.mediaType;
-        int sources = (ids.isEmpty() ? 0 : 1) + (request.generationTaskId == null ? 0 : 1) + (request.verifiedVideoUrl == null ? 0 : 1);
+        int sources = (ids.isEmpty() ? 0 : 1) + (request.generationTaskId == null ? 0 : 1)
+                + (request.verifiedVideoUrl == null ? 0 : 1) + (request.ossVideoUrl == null ? 0 : 1);
         if ((request.options != null && !PURE.equals(request.operation))
-                || (!"VIDEO".equals(type) && (request.generationTaskId != null || request.verifiedVideoUrl != null))) {
+                || (!"VIDEO".equals(type) && (request.generationTaskId != null || request.verifiedVideoUrl != null || request.ossVideoUrl != null))) {
             throw invalid("Publishing options apply to organic publishing; external video sources require VIDEO");
         }
         if (linking) {
@@ -181,9 +206,15 @@ public class TkBusinessOpenService {
         if (request.options != null || sources == 1 && ids.isEmpty()) {
             fingerprint.addAll(Arrays.asList(request.generationTaskId, request.verifiedVideoUrl, request.options));
         }
+        URI direct = request.ossVideoUrl == null ? null : center.mapOpenOssVideo(request.ossVideoUrl);
+        if (direct != null) fingerprint.add(direct.toASCIIString());
         String kind = request.options != null && Boolean.TRUE.equals(request.options.draft) ? DRAFT : request.operation;
         return submissions.submit(connection.owner(), request.idempotencyKey, kind, fingerprint,
-                () -> resolveMedia(connection, request, ids, type), invite, caption, request.postId, type,
+                () -> {
+                    if (direct == null) return resolveMedia(connection, request, ids, type);
+                    verifyDirectVideo(direct, 0);
+                    return Collections.singletonList(direct.toASCIIString());
+                }, invite, caption, request.postId, type,
                 request.options, () -> request.options == null || request.options.customThumbnailMediaId == null ? null
                         : mediaUrls(connection, Collections.singletonList(request.options.customThumbnailMediaId), "PHOTO").get(0));
     }
@@ -301,6 +332,7 @@ public class TkBusinessOpenService {
         @NotBlank @Pattern(regexp = "[A-Za-z0-9._:-]{1,128}") private String idempotencyKey;
         @Pattern(regexp = "[1-9][0-9]{0,17}") private String generationTaskId;
         @Size(max = 2048) private String verifiedVideoUrl;
+        @Size(max = 2048) private String ossVideoUrl;
         @javax.validation.Valid private PublishOptions options;
     }
 

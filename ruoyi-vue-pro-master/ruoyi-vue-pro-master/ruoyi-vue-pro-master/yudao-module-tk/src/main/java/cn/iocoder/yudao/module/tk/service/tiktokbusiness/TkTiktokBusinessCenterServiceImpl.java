@@ -785,6 +785,10 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
      * Otherwise copy or re-upload an owned object from the material bucket onto the publish bucket.
      * Never rewrite tkassetplant.fnn.net.cn to the verified host in place.
      */
+    java.net.URI mapOpenOssVideo(String raw) {
+        return TkBusinessOpenService.mapOssVideoUrl(raw, apiClient.getUrlPropertyDomain(), apiClient.getUrlPropertyOssOrigin());
+    }
+
     private String ensureVerifiedPublishUrl(String raw, Long tenantId, Long companyId) {
         if (StrUtil.isBlank(raw)) {
             throw exception(TK_TIKTOK_BUSINESS_PUBLISH_URL_INVALID, "缺少媒体地址");
