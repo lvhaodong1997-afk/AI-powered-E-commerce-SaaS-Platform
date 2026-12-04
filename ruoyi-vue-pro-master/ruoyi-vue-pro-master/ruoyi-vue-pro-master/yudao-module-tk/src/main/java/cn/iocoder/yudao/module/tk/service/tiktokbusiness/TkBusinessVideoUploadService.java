@@ -56,7 +56,8 @@ public class TkBusinessVideoUploadService {
                 if (found.size != bytes) throw TkOpenApiException.conflict("BUSINESS_VIDEO_UPLOAD_CONFLICT", "Upload key is bound to a different file size");
                 return view(active(found));
             }
-            Long open = db.queryForObject("SELECT COUNT(*) FROM tk_business_video_upload WHERE client_id=? AND media_id IS NULL", Long.class, c.scope.client);
+            Long open = db.queryForObject("SELECT COUNT(*) FROM tk_business_video_upload"
+                    + " WHERE client_id=? AND media_id IS NULL AND expires_at>CURRENT_TIMESTAMP", Long.class, c.scope.client);
             if (open != null && open >= 4) throw TkOpenApiException.tooManyRequests("BUSINESS_VIDEO_UPLOAD_CAPACITY", "Too many unfinished uploads. Complete or cancel one first");
             db.update("INSERT INTO tk_business_video_upload (id,client_id,connection_id,upload_key,file_size,expires_at)"
                     + " VALUES (?,?,?,?,?,CURRENT_TIMESTAMP+INTERVAL 24 HOUR)", TkOpenApiIds.next("bizupload"), c.scope.client, c.id, key, bytes);
@@ -108,15 +109,20 @@ public class TkBusinessVideoUploadService {
         });
     }
 
-    public void cancel(String query, String connection, String key) {
+    public boolean cancel(String query, String connection, String key) {
         TkBusinessOpenService.Connection c = owner(query, connection, key);
         Upload found = find(c, key, false);
-        if (found == null || found.media != null) return;
+        if (found == null) return true;
         Lock lock = uploadLocks.get(found.id);
         if (!lock.tryLock()) throw busy();
         try {
+            if (found.media != null) return false;
             Upload upload = find(c, key, false);
-            if (upload != null && found.id.equals(upload.id) && upload.media == null) remove(upload.id);
+            if (upload == null) return true;
+            if (!found.id.equals(upload.id)) throw busy();
+            if (upload.media != null) return false;
+            remove(upload.id);
+            return true;
         } finally { lock.unlock(); }
     }
 

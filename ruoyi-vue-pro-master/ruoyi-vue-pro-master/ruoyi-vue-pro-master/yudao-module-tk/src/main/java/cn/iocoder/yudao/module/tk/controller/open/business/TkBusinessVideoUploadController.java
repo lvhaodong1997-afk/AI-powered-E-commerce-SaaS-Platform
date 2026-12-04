@@ -52,8 +52,7 @@ public class TkBusinessVideoUploadController {
     @ApiAccessLog(enable = false)
     public TkOpenApiResponse<Boolean> cancel(@PathVariable("connection") String connection,
             @PathVariable("key") String key, HttpServletRequest request) {
-        service.cancel(request.getQueryString(), connection, key);
-        return TkOpenApiResponse.success(true);
+        return TkOpenApiResponse.success(service.cancel(request.getQueryString(), connection, key));
     }
 
     @lombok.Data public static class Start { private long fileSize; }
