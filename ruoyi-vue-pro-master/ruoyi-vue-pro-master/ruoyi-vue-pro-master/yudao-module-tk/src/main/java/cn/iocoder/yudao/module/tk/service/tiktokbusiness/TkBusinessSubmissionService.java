@@ -29,7 +29,12 @@ import java.util.*;
 public class TkBusinessSubmissionService {
     public static final String ROOT = "/admin-api/tk/open/v1/tiktok-business/";
     public static final String ATTACH = "PUBLISH_AND_ATTACH", PURE = "PUBLISH", LINK = "LINK_EXISTING", DRAFT = "PUBLISH_DRAFT";
-    private static final String SELECT = "SELECT * FROM tk_business_submission";
+    private static final String COMPLETE = "PUBLISH_COMPLETE";
+    private static final int FAST_POST_ID_POLLS = 3;
+    private static final String SELECT = "SELECT *, LOCALTIMESTAMP(0) AS poll_clock FROM tk_business_submission";
+    private static final String BACKFILL_WHERE = " WHERE id=? AND owner_key=? AND tenant_id=? AND company_id=?"
+            + " AND account_id=? AND kind=? AND share_id=? AND state='PUBLISH_COMPLETE'"
+            + " AND COALESCE(TRIM(post_ids),'')='' AND COALESCE(publish_status,'')=? AND post_id_poll_attempts=?";
     private final JdbcTemplate jdbc;
     private final TkTiktokBusinessCenterServiceImpl center;
     private final TkDataScopeService scope;
@@ -160,6 +165,7 @@ public class TkBusinessSubmissionService {
 
     public Task status(Owner owner, String id) {
         Entry row = require(owner, id);
+        if (COMPLETE.equals(row.state)) return backfillPostIds(owner, row);
         if (!"PROCESSING".equals(row.state) || row.share == null) return row.toTask();
         int claimed = jdbc.update("UPDATE tk_business_submission SET last_poll=NOW() WHERE id=? AND state='PROCESSING'"
                 + " AND (last_poll IS NULL OR last_poll < DATE_SUB(NOW(), INTERVAL 10 SECOND))", id);
@@ -172,22 +178,75 @@ public class TkBusinessSubmissionService {
             JsonNode data = result.path("data");
             String provider = TkTiktokBusinessApiClient.firstText(data, "status", "publish_status");
             if (provider == null || !provider.matches("[A-Z_]{1,48}")) return row.toTask();
-            List<String> ids = new ArrayList<>();
-            for (String field : Arrays.asList("post_ids", "publicaly_available_post_id", "publicly_available_post_id", "video_id")) {
-                JsonNode value = data.path(field);
-                if (value.isArray()) value.forEach(part -> addPostId(ids, part));
-                else addPostId(ids, value);
-            }
             String state = DRAFT.equals(row.kind) && "SEND_TO_USER_INBOX".equals(provider) ? "DRAFT_DELIVERED"
-                    : "PUBLISH_COMPLETE".equals(provider) ? provider
+                    : COMPLETE.equals(provider) ? provider
                     : ("FAILED".equals(provider) || "SEND_TO_USER_INBOX".equals(provider) ? "FAILED" : "PROCESSING");
             jdbc.update("UPDATE tk_business_submission SET state=?,publish_status=?,post_ids=?,error_message=?"
-                            + " WHERE id=? AND state='PROCESSING'", state, provider, String.join(",", ids),
+                            + " WHERE id=? AND state='PROCESSING'", state, provider, postIds(data),
                     "FAILED".equals(state) ? "TikTok did not complete direct publishing" : null, id);
         } catch (RuntimeException ex) {
             return row.toTask();
         }
         return require(owner, id).toTask();
+    }
+
+    private Task backfillPostIds(Owner owner, Entry row) {
+        String storedStatus = row.publish == null ? "" : row.publish;
+        if (!(PURE.equals(row.kind) || ATTACH.equals(row.kind)) || row.share == null || row.share.trim().isEmpty()
+                || (row.posts != null && !row.posts.trim().isEmpty())
+                || (!storedStatus.trim().isEmpty() && !COMPLETE.equals(storedStatus))) return row.toTask();
+
+        int nextAttempts = Math.min(FAST_POST_ID_POLLS, row.postIdPollAttempts + 1);
+        long cooldownSeconds = row.postIdPollAttempts < FAST_POST_ID_POLLS ? 60 : 3600;
+        LocalDateTime pollTime = row.pollClock;
+        int claimed = jdbc.update("UPDATE tk_business_submission SET last_poll=?,post_id_poll_attempts=?"
+                        + BACKFILL_WHERE + " AND (last_poll IS NULL OR last_poll <= ?)",
+                pollTime, nextAttempts, row.id, owner.key, owner.tenant, owner.company, owner.account,
+                row.kind, row.share, storedStatus, row.postIdPollAttempts, pollTime.minusSeconds(cooldownSeconds));
+        if (claimed == 0) return require(owner, row.id).toTask();
+
+        String ids;
+        try {
+            TkTiktokBusinessAccountDO account = account(owner);
+            String token = TenantUtils.execute(owner.tenant, () -> tokens.getValidAccessToken(owner.account));
+            ids = confirmedPostIds(api.getPublishStatus(token, account.getOpenId(), row.share), row.share);
+        } catch (RuntimeException ex) {
+            return require(owner, row.id).toTask();
+        }
+        if (!ids.isEmpty()) {
+            // The claim time still fences late responses once the attempt counter stops increasing.
+            jdbc.update("UPDATE tk_business_submission SET post_ids=?" + BACKFILL_WHERE + " AND last_poll=?",
+                    ids, row.id, owner.key, owner.tenant, owner.company, owner.account, row.kind, row.share,
+                    storedStatus, nextAttempts, pollTime);
+        }
+        return require(owner, row.id).toTask();
+    }
+
+    private static String confirmedPostIds(JsonNode result, String share) {
+        if (TkTiktokBusinessApiClient.isBusinessError(result) || !"0".equals(result.path("code").asText())) return "";
+        JsonNode data = result.path("data");
+        if (!COMPLETE.equals(TkTiktokBusinessApiClient.firstText(data, "status", "publish_status"))
+                || !fieldsMatch(data, COMPLETE, "status", "publish_status")
+                || !fieldsMatch(data, share, "share_id", "publish_id")
+                || !fieldsMatch(result, share, "share_id", "publish_id")) return "";
+        return postIds(data);
+    }
+
+    private static boolean fieldsMatch(JsonNode node, String expected, String... fields) {
+        for (String field : fields) {
+            if (node.hasNonNull(field) && !expected.equals(node.path(field).asText())) return false;
+        }
+        return true;
+    }
+
+    private static String postIds(JsonNode data) {
+        List<String> ids = new ArrayList<>();
+        for (String field : Arrays.asList("post_ids", "publicaly_available_post_id", "publicly_available_post_id", "video_id")) {
+            JsonNode value = data.path(field);
+            if (value.isArray()) value.forEach(part -> addPostId(ids, part));
+            else addPostId(ids, value);
+        }
+        return String.join(",", ids);
     }
 
     private static void addPostId(List<String> ids, JsonNode node) {
@@ -242,7 +301,8 @@ public class TkBusinessSubmissionService {
             rs.getString("request_hash"), rs.getLong("tenant_id"), rs.getLong("company_id"), rs.getLong("account_id"),
             rs.getString("kind"), rs.getString("state"), rs.getString("share_id"), rs.getString("join_status"),
             rs.getString("publish_status"), rs.getString("post_ids"), rs.getString("error_message"),
-            rs.getTimestamp("created_at").toLocalDateTime());
+            rs.getTimestamp("created_at").toLocalDateTime(), rs.getObject("poll_clock", LocalDateTime.class),
+            rs.getInt("post_id_poll_attempts"));
 
     private static String providerError(JsonNode response) {
         String code = response == null ? "" : response.path("code").asText("");
@@ -273,7 +333,8 @@ public class TkBusinessSubmissionService {
         final String id, owner, hash;
         final long tenant, company, account;
         final String kind, state, share, join, publish, posts, error;
-        final LocalDateTime createdAt;
+        final LocalDateTime createdAt, pollClock;
+        final int postIdPollAttempts;
 
         Task toTask() {
             String visible = "IN_FLIGHT".equals(state) && createdAt.isBefore(LocalDateTime.now().minusMinutes(5)) ? "UNKNOWN" : state;
