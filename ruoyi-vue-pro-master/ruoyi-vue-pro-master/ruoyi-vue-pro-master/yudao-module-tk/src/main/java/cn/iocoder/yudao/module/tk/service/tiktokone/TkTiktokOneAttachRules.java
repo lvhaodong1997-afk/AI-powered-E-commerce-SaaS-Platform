@@ -66,6 +66,7 @@ public final class TkTiktokOneAttachRules {
             throw new IllegalArgumentException("发布并挂载需要 business_id、已验证 video_url 和官方 tto_invite_link");
         }
         Map<String, Object> postInfo = new LinkedHashMap<>();
+        postInfo.put("is_brand_organic", Boolean.FALSE);
         postInfo.put("is_branded_content", Boolean.TRUE);
         postInfo.put("tto_invite_link", inviteLink);
         if (StrUtil.isNotBlank(caption)) {

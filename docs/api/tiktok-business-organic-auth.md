@@ -87,6 +87,7 @@ Access-Token: <creator Business Organic token>
   "business_id": "<open_id>",
   "video_url": "https://tkpublish.fnn.net.cn/...",
   "post_info": {
+    "is_brand_organic": false,
     "is_branded_content": true,
     "tto_invite_link": "<official invite link>",
     "privacy_level": "PUBLIC_TO_EVERYONE"

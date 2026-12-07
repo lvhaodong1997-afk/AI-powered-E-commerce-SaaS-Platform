@@ -39,6 +39,7 @@ class TkTiktokOneAttachRulesTest {
         assertFalse(body.containsKey("is_draft"));
         @SuppressWarnings("unchecked")
         Map<String, Object> postInfo = (Map<String, Object>) body.get("post_info");
+        assertEquals(Boolean.FALSE, postInfo.get("is_brand_organic"));
         assertEquals(Boolean.TRUE, postInfo.get("is_branded_content"));
         assertEquals("https://www.tiktok.com/t/official/", postInfo.get("tto_invite_link"));
         assertEquals("PUBLIC_TO_EVERYONE", postInfo.get("privacy_level"));

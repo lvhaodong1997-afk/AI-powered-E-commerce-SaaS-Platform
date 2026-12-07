@@ -101,6 +101,40 @@ class TkBusinessSubmissionServiceTest {
     }
 
     @Test
+    void adminAttachPersistsSafeProviderDetailsWithoutLeakingRequestValues() {
+        joined(1, 2, 3, "open-id", LINK);
+        String requestId = "2026120721344089ABCDEF0123456789AB";
+        when(api.publishBrandedVideo(anyString(), anyMap())).thenReturn(JSON.createObjectNode()
+                .put("code", 40002).put("request_id", requestId)
+                .put("message", "post_info.tto_invite_link: Invalid value " + LINK + " token=test-token\nsecond line"));
+
+        Task task = submit(admin, "key-1", LINK);
+
+        assertEquals("FAILED", task.getState());
+        assertEquals("JOINED", task.getJoinStatus());
+        assertEquals("TikTok rejected the request (40002): post_info.tto_invite_link: invalid value; request_id="
+                + requestId, task.getError());
+        assertEquals(task.getError(), jdbc.queryForObject(
+                "SELECT error_message FROM tk_business_submission WHERE id=?", String.class, task.getId()));
+        assertEquals(task, submit(admin, "key-1", LINK));
+        verify(api, never()).joinCreatorCampaign(anyString(), anyMap());
+        verify(api).publishBrandedVideo(anyString(), anyMap());
+    }
+
+    @Test
+    void unknownDiagnosticAndNonAdminResponseDoNotExposeProviderDetails() throws Exception {
+        joined(1, 2, 3, "open-id", LINK);
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(JSON.readTree("{\"code\":0}"));
+        when(api.publishBrandedVideo(anyString(), anyMap())).thenReturn(JSON.createObjectNode()
+                .put("code", 40002).put("request_id", "test-token").put("message", "Unrecognized error: " + LINK),
+                JSON.createObjectNode().put("code", 40002).put("request_id", "2026120721344089ABCDEF0123456789AB")
+                        .put("message", "post_info.is_brand_organic: Missing data for required field."));
+
+        assertEquals("TikTok rejected the request (40002)", submit(admin, "key-1", LINK).getError());
+        assertEquals("TikTok rejected the request (40002)", submit(owner, "key-2", LINK).getError());
+    }
+
+    @Test
     void onlyTheExactAdminAccountAndInviteCanReuseAJoin() throws Exception {
         joined(2, 2, 3, "open-id", LINK);
         joined(1, 4, 3, "open-id", LINK);

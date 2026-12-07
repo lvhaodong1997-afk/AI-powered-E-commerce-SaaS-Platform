@@ -23,6 +23,7 @@ import javax.validation.constraints.Size;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneInviteLinkRules;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.regex.Matcher;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +32,10 @@ public class TkBusinessSubmissionService {
     public static final String ATTACH = "PUBLISH_AND_ATTACH", PURE = "PUBLISH", LINK = "LINK_EXISTING", DRAFT = "PUBLISH_DRAFT";
     private static final String COMPLETE = "PUBLISH_COMPLETE";
     private static final int FAST_POST_ID_POLLS = 3;
+    private static final java.util.regex.Pattern ATTACH_FIELD_ERROR = java.util.regex.Pattern.compile(
+            "((?:post_info\\.)?(?:is_brand_organic|is_branded_content|tto_invite_link|privacy_level|caption)"
+                    + "|business_id|video_url):\\s*(missing data for required field|invalid value|unknown field)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final String SELECT = "SELECT *, LOCALTIMESTAMP(0) AS poll_clock FROM tk_business_submission";
     private static final String BACKFILL_WHERE = " WHERE id=? AND owner_key=? AND tenant_id=? AND company_id=?"
             + " AND account_id=? AND kind=? AND share_id=? AND state='PUBLISH_COMPLETE'"
@@ -154,7 +159,11 @@ public class TkBusinessSubmissionService {
                 response = "PHOTO".equals(mediaType) ? api.publishPhoto(token, body) : api.publishOrganicVideo(token, body);
             }
             if (TkTiktokBusinessApiClient.isBusinessError(response)) {
-                finish(id, "FAILED", null, join, null, null, providerError(response));
+                String error = providerError(response);
+                if (ATTACH.equals(kind) && owner.key.startsWith("admin:")) {
+                    error = attachProviderError(error, response);
+                }
+                finish(id, "FAILED", null, join, null, null, error);
             } else if (LINK.equals(kind)) {
                 finish(id, "LINK_SUBMITTED", null, null, null, postId, null);
             } else {
@@ -314,6 +323,17 @@ public class TkBusinessSubmissionService {
     private static String providerError(JsonNode response) {
         String code = response == null ? "" : response.path("code").asText("");
         return code.matches("[0-9]{1,16}") ? "TikTok rejected the request (" + code + ")" : "TikTok rejected the request";
+    }
+
+    private static String attachProviderError(String error, JsonNode response) {
+        if (response == null) return error;
+        // TikTok can echo signed video URLs or invitation links. Persist only recognized diagnostic fields.
+        Matcher detail = ATTACH_FIELD_ERROR.matcher(response.path("message").asText(""));
+        if (detail.lookingAt()) {
+            error += ": " + detail.group(1).toLowerCase(Locale.ROOT) + ": " + detail.group(2).toLowerCase(Locale.ROOT);
+        }
+        String requestId = response.path("request_id").asText("");
+        return requestId.matches("[0-9]{14}[A-Z0-9]{20}") ? error + "; request_id=" + requestId : error;
     }
 
     public static String trim(String value) { return value == null ? null : value.trim(); }
