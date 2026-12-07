@@ -464,6 +464,9 @@
             </el-collapse>
           </el-card>
         </el-tab-pane>
+        <el-tab-pane label="项目入口" name="project-entry" lazy>
+          <TiktokProjectEntry :account="projectEntryAccount" :videos="readyVideos" />
+        </el-tab-pane>
       </el-tabs>
     </ContentWrap>
 
@@ -502,6 +505,7 @@ import {
   type TkBusinessAttachTask
 } from '@/api/tk/businessPublishCenter'
 import { Qrcode } from '@/components/Qrcode'
+import TiktokProjectEntry from './components/TiktokProjectEntry.vue'
 
 defineOptions({ name: 'TkBusinessPublishCenter' })
 
@@ -509,6 +513,7 @@ const message = useMessage()
 const activeTab = ref('account')
 const accountId = ref<number>()
 const accounts = ref<TkTiktokBusinessAccountVO[]>([])
+const projectEntryAccount = computed(() => accounts.value.find(item => item.id === accountId.value))
 const accountLoading = ref(false)
 const profile = ref<any>()
 const insights = ref<any>()
