@@ -83,6 +83,8 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Resource
     private TkTiktokBusinessApiClient apiClient;
     @Resource
+    private TkTiktokOneJoinedCampaigns joinedCampaigns;
+    @Resource
     private TkTiktokBusinessPublishMapper publishMapper;
     @Resource
     private TkGenerationTaskMapper generationTaskMapper;
@@ -683,15 +685,22 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     public Map<String, Object> joinCampaign(Long businessAccountId, String inviteLink) {
         AccountContext ctx = open(businessAccountId);
         dataScopeService.validateWritable(ctx.account.getTenantId(), ctx.account.getCompanyId());
-        return joinCampaign(ctx, inviteLink);
+        JsonNode response = requestCampaignJoin(ctx, inviteLink);
+        Map<String, Object> result = requireOfficialOk(response);
+        joinedCampaigns.recordSuccess(ctx.account, inviteLink.trim(), response);
+        return result;
     }
 
     Map<String, Object> joinCampaign(AccountContext ctx, String inviteLink) {
+        return requireOfficialOk(requestCampaignJoin(ctx, inviteLink));
+    }
+
+    private JsonNode requestCampaignJoin(AccountContext ctx, String inviteLink) {
         if (StrUtil.isBlank(inviteLink)) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "加入活动需要官方 tto_invite_link");
         }
-        return requireOfficialOk(apiClient.joinCreatorCampaign(ctx.accessToken,
-                TkTiktokOneAttachRules.joinBody(ctx.openId, inviteLink.trim())));
+        return apiClient.joinCreatorCampaign(ctx.accessToken,
+                TkTiktokOneAttachRules.joinBody(ctx.openId, inviteLink.trim()));
     }
 
     @Override

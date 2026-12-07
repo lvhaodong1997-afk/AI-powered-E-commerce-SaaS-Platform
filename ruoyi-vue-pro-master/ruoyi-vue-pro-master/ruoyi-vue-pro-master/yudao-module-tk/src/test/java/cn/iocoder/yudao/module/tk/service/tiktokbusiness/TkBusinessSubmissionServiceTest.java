@@ -27,6 +27,7 @@ class TkBusinessSubmissionServiceTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final TkTiktokBusinessApiClient api = mock(TkTiktokBusinessApiClient.class);
     private final Owner owner = new Owner("open:client:workspace", 1, 2, 3);
+    private final Owner admin = new Owner("admin:1:2", 1, 2, 3);
     private JdbcTemplate jdbc;
     private TkBusinessSubmissionService service;
 
@@ -40,6 +41,10 @@ class TkBusinessSubmissionServiceTest {
                 + " publish_status VARCHAR(48), post_ids VARCHAR(2000), error_message VARCHAR(256), last_poll TIMESTAMP,"
                 + " post_id_poll_attempts INT NOT NULL DEFAULT 0,"
                 + " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (owner_key,request_key))");
+        jdbc.execute("CREATE TABLE tk_tiktok_one_campaign_join (id BIGINT AUTO_INCREMENT PRIMARY KEY,"
+                + " tenant_id BIGINT, company_id BIGINT, business_account_id BIGINT, open_id VARCHAR_IGNORECASE(128),"
+                + " official_invite_link VARCHAR_IGNORECASE(1024), join_status VARCHAR(32), tiktok_request_id VARCHAR(128),"
+                + " joined_time TIMESTAMP, deleted BOOLEAN DEFAULT FALSE)");
         TkTiktokBusinessAccountMapper accounts = mock(TkTiktokBusinessAccountMapper.class);
         TkTiktokBusinessTokenService tokens = mock(TkTiktokBusinessTokenService.class);
         TkTiktokBusinessAccountDO account = TkTiktokBusinessAccountDO.builder().id(3L).companyId(2L)
@@ -47,7 +52,8 @@ class TkBusinessSubmissionServiceTest {
         account.setTenantId(1L);
         when(accounts.selectById(3L)).thenReturn(account);
         when(tokens.getValidAccessToken(3L)).thenReturn("test-token");
-        service = new TkBusinessSubmissionService(jdbc, null, null, accounts, tokens, api);
+        service = new TkBusinessSubmissionService(jdbc, null, null, accounts, tokens, api,
+                new TkTiktokOneJoinedCampaigns(jdbc));
     }
 
     @Test
@@ -74,6 +80,79 @@ class TkBusinessSubmissionServiceTest {
         assertEquals("FAILED", rejected.getState());
         assertEquals("JOIN_FAILED", rejected.getJoinStatus());
         verify(api, never()).publishBrandedVideo(anyString(), anyMap());
+    }
+
+    @Test
+    void confirmedAdminJoinSkipsRepeatedJoinAndRetainsInviteInPublishRequest() throws Exception {
+        joined(1, 2, 3, "open-id", LINK);
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":1,\"message\":\"Reason: [HasOngoingCollabs].\"}"));
+        when(api.publishBrandedVideo(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":0,\"data\":{\"share_id\":\"new-share\"}}"));
+
+        Task task = submit(admin, "key-1", LINK);
+
+        assertEquals("PROCESSING", task.getState());
+        assertEquals("JOINED", task.getJoinStatus());
+        assertEquals(task.getId(), submit(admin, "key-1", LINK).getId());
+        verify(api, never()).joinCreatorCampaign(anyString(), anyMap());
+        verify(api).publishBrandedVideo(eq("test-token"), argThat(body ->
+                LINK.equals(((java.util.Map<?, ?>) body.get("post_info")).get("tto_invite_link"))));
+    }
+
+    @Test
+    void onlyTheExactAdminAccountAndInviteCanReuseAJoin() throws Exception {
+        joined(2, 2, 3, "open-id", LINK);
+        joined(1, 4, 3, "open-id", LINK);
+        joined(1, 2, 4, "open-id", LINK);
+        joined(1, 2, 3, "OPEN-ID", LINK);
+        joined(1, 2, 3, "open-id", LINK.replace("official", "Official"));
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":1,\"message\":\"Reason: [HasOngoingCollabs].\"}"));
+
+        assertEquals("JOIN_FAILED", submit(admin, "key-1", LINK).getJoinStatus());
+        joined(1, 2, 3, "open-id", LINK);
+        assertEquals("JOIN_FAILED", submit(owner, "key-2", LINK).getJoinStatus());
+        verify(api, times(2)).joinCreatorCampaign(anyString(), anyMap());
+        verify(api, never()).publishBrandedVideo(anyString(), anyMap());
+    }
+
+    @Test
+    void successfulAdminJoinIsPersistedAndUsedForTheNextVideo() throws Exception {
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":0,\"request_id\":\"join-ref\"}"));
+        when(api.publishBrandedVideo(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":0,\"data\":{\"share_id\":\"new-share\"}}"));
+
+        assertEquals("PROCESSING", submit(admin, "key-1", LINK).getState());
+        assertEquals("PROCESSING", submit(admin, "key-2", LINK).getState());
+        assertEquals("join-ref", jdbc.queryForObject("SELECT tiktok_request_id FROM tk_tiktok_one_campaign_join", String.class));
+        verify(api).joinCreatorCampaign(anyString(), anyMap());
+        verify(api, times(2)).publishBrandedVideo(anyString(), anyMap());
+    }
+
+    @Test
+    void ambiguousLegacyJoinDoesNotAuthorizeAdminPublish() throws Exception {
+        joined(1, 2, 3, "open-id", LINK);
+        jdbc.update("UPDATE tk_tiktok_one_campaign_join SET join_status='JOINED'");
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":1,\"message\":\"Creator already joined another campaign\"}"));
+
+        assertEquals("JOIN_FAILED", submit(admin, "key-1", LINK).getJoinStatus());
+        verify(api).joinCreatorCampaign(anyString(), anyMap());
+        verify(api, never()).publishBrandedVideo(anyString(), anyMap());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM tk_tiktok_one_campaign_join WHERE join_status='JOINED_CONFIRMED'", Integer.class));
+    }
+
+    private void joined(long tenant, long company, long account, String openId, String invite) {
+        jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,"
+                        + "official_invite_link,join_status,joined_time) VALUES (?,?,?,?,?,'JOINED_CONFIRMED',CURRENT_TIMESTAMP)",
+                tenant, company, account, openId, invite);
+    }
+
+    private Task submit(Owner target, String key, String invite) {
+        return service.submit(target, key, TkBusinessSubmissionService.ATTACH, Collections.singletonList(invite),
+                () -> VIDEO, invite, "text", null, "VIDEO");
     }
 
     @Test

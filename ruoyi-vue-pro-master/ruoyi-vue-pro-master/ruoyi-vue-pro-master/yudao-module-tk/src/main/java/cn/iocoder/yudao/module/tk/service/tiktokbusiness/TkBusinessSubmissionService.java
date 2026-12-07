@@ -41,6 +41,7 @@ public class TkBusinessSubmissionService {
     private final TkTiktokBusinessAccountMapper accounts;
     private final TkTiktokBusinessTokenService tokens;
     private final TkTiktokBusinessApiClient api;
+    private final TkTiktokOneJoinedCampaigns joinedCampaigns;
 
     public Task submitAdmin(AdminRequest request) {
         Owner owner = adminOwner(request.businessAccountId);
@@ -118,11 +119,17 @@ public class TkBusinessSubmissionService {
         try {
             JsonNode response;
             if (ATTACH.equals(kind)) {
-                JsonNode joined = api.joinCreatorCampaign(token, TkTiktokOneAttachRules.joinBody(account.getOpenId(), invite));
-                if (joined == null || (TkTiktokBusinessApiClient.isBusinessError(joined)
-                        && !TkTiktokOneAttachRules.looksAlreadyJoined(joined.path("code").asText(), joined.path("message").asText()))) {
-                    finish(id, "FAILED", null, "JOIN_FAILED", null, null, "TikTok rejected campaign join");
-                    return require(owner, id).toTask();
+                boolean admin = owner.key.startsWith("admin:");
+                if (!admin || !joinedCampaigns.contains(account, invite)) {
+                    JsonNode joined = api.joinCreatorCampaign(token, TkTiktokOneAttachRules.joinBody(account.getOpenId(), invite));
+                    boolean accepted = admin ? TkTiktokOneJoinedCampaigns.confirmed(joined)
+                            : joined != null && (!TkTiktokBusinessApiClient.isBusinessError(joined)
+                            || TkTiktokOneAttachRules.looksAlreadyJoined(joined.path("code").asText(), joined.path("message").asText()));
+                    if (!accepted) {
+                        finish(id, "FAILED", null, "JOIN_FAILED", null, null, "TikTok rejected campaign join");
+                        return require(owner, id).toTask();
+                    }
+                    if (admin) joinedCampaigns.recordSuccess(account, invite, joined);
                 }
                 join = "JOINED";
                 Map<String, Object> body = TkTiktokOneAttachRules.attachPublishBody(account.getOpenId(), urls.get(0), invite, caption, null);
