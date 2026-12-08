@@ -50,8 +50,12 @@ public class TkBusinessSubmissionService {
     private final TkTiktokOneJoinedCampaigns joinedCampaigns;
 
     public Task submitAdmin(AdminRequest request) {
+        return submitAdmin(request, null);
+    }
+
+    public Task submitAdmin(AdminRequest request, String savedInvite) {
         Owner owner = adminOwner(request.businessAccountId);
-        String invite = officialInvite(request.officialInviteLink);
+        String invite = officialInvite(savedInvite == null ? request.officialInviteLink : savedInvite);
         if ((request.generationTaskId == null) == (request.videoUrl == null)) {
             throw invalid("Choose exactly one video source");
         }
@@ -59,7 +63,7 @@ public class TkBusinessSubmissionService {
         return submit(owner, request.idempotencyKey, ATTACH,
                 Arrays.asList(invite, request.generationTaskId, request.videoUrl, caption),
                 () -> Collections.singletonList(center.resolveAttachmentVideo(request.generationTaskId, request.videoUrl,
-                        owner.tenant, owner.company)), invite, caption, null, "VIDEO");
+                        owner.tenant, owner.company)), invite, caption, null, "VIDEO", null, () -> null, savedInvite != null);
     }
 
     public List<Task> listAdmin(long accountId) {
@@ -90,11 +94,21 @@ public class TkBusinessSubmissionService {
                 java.util.function.Supplier<List<String>> media, String invite, String caption,
                 String postId, String mediaType, TkBusinessOpenService.PublishOptions options,
                 java.util.function.Supplier<String> thumbnail) {
+        return submit(owner, key, kind, fingerprint, media, invite, caption, postId, mediaType, options, thumbnail, false);
+    }
+
+    private Task submit(Owner owner, String key, String kind, List<?> fingerprint,
+                        java.util.function.Supplier<List<String>> media, String invite, String caption,
+                        String postId, String mediaType, TkBusinessOpenService.PublishOptions options,
+                        java.util.function.Supplier<String> thumbnail, boolean requirePriorJoin) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}")) throw invalid("Invalid idempotencyKey");
         String hash = cn.hutool.crypto.digest.DigestUtil.sha256Hex(JsonUtils.toJsonString(Arrays.asList(owner.account, kind, fingerprint)));
         Entry old = byKey(owner, key);
         if (old != null) return replay(old, hash);
         TkTiktokBusinessAccountDO account = account(owner);
+        if (requirePriorJoin && joinedCampaigns.status(account, invite) != TkTiktokOneSavedInvites.JoinState.JOINED_CONFIRMED) {
+            throw invalid("请先确认达人已加入本项目");
+        }
         List<String> urls = media.get();
         String thumbnailUrl = thumbnail.get();
         String token;
@@ -133,7 +147,7 @@ public class TkBusinessSubmissionService {
             JsonNode response;
             if (ATTACH.equals(kind)) {
                 boolean admin = owner.key.startsWith("admin:");
-                if (!admin || !joinedCampaigns.contains(account, invite)) {
+                if (!requirePriorJoin && (!admin || !joinedCampaigns.contains(account, invite))) {
                     JsonNode joined = api.joinCreatorCampaign(token, TkTiktokOneAttachRules.joinBody(account.getOpenId(), invite));
                     boolean accepted = admin ? TkTiktokOneJoinedCampaigns.confirmed(joined)
                             : joined != null && (!TkTiktokBusinessApiClient.isBusinessError(joined)
@@ -405,7 +419,8 @@ public class TkBusinessSubmissionService {
     @Data
     public static class AdminRequest {
         @NotNull private Long businessAccountId;
-        @NotBlank @Size(max = 2048) private String officialInviteLink;
+        @Size(max = 2048) private String officialInviteLink;
+        @Size(min = 36, max = 36) private String inviteId;
         private Long generationTaskId;
         @Size(max = 2048) private String videoUrl;
         @Size(max = 4000) private String caption;

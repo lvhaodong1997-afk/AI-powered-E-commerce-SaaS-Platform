@@ -58,6 +58,14 @@ export interface TkBusinessCenterTtoPrerequisiteVO {
   hint?: string
 }
 
+export interface TkTtoSavedInvite {
+  id: string
+  inviteLink: string
+  remark: string
+}
+
+export type TkTtoJoinState = 'JOINED_CONFIRMED' | 'NEEDS_JOIN' | 'JOIN_FAILED' | 'UNKNOWN'
+
 const BASE = '/tk/tiktok-business-center'
 
 export interface TkBusinessAttachTask {
@@ -175,7 +183,18 @@ export const TkBusinessPublishCenterApi = {
   getTtoPrerequisites: async () => {
     return await request.get<TkBusinessCenterTtoPrerequisiteVO>({ url: `${BASE}/tto/prerequisites` })
   },
-  submitTtoPublish: (data: { businessAccountId: number; officialInviteLink: string; generationTaskId?: number; videoUrl?: string; caption?: string; idempotencyKey: string }) =>
+  listTtoInvites: () => request.get<TkTtoSavedInvite[]>({ url: `${BASE}/tto/invites` }),
+  decodeTtoInvitePoster: (data: FormData) =>
+    request.post<string[]>({ url: `${BASE}/tto/invites/decode`, data }),
+  saveTtoInvite: (data: { inviteLink: string; remark: string }) =>
+    request.post<TkTtoSavedInvite>({ url: `${BASE}/tto/invites`, data }),
+  updateTtoInviteRemark: (id: string, remark: string) =>
+    request.put<TkTtoSavedInvite>({ url: `${BASE}/tto/invites/${id}/remark`, data: { remark } }),
+  getTtoJoinState: (id: string, businessAccountId: number) =>
+    request.get<TkTtoJoinState>({ url: `${BASE}/tto/invites/${id}/status`, params: { businessAccountId } }),
+  joinSavedTtoInvite: (id: string, businessAccountId: number) =>
+    request.post<TkTtoJoinState>({ url: `${BASE}/tto/invites/${id}/join`, params: { businessAccountId }, timeout: 120000 }),
+  submitTtoPublish: (data: { businessAccountId: number; officialInviteLink?: string; inviteId?: string; generationTaskId?: number; videoUrl?: string; caption?: string; idempotencyKey: string }) =>
     request.post<TkBusinessAttachTask>({ url: `${BASE}/tto/publish`, data, timeout: 120000 }),
   listTtoPublishes: (businessAccountId: number) =>
     request.get<TkBusinessAttachTask[]>({ url: `${BASE}/tto/publish`, params: { businessAccountId } }),
@@ -186,5 +205,7 @@ export const TkBusinessPublishCenterApi = {
   },
   linkCampaignVideo: async (businessAccountId: number, inviteLink: string, videoId: string) => {
     return await request.post({ url: `${BASE}/tto/link`, params: { businessAccountId, inviteLink, videoId } })
-  }
+  },
+  linkSavedTtoVideo: (businessAccountId: number, inviteId: string, videoId: string) =>
+    request.post({ url: `${BASE}/tto/link`, params: { businessAccountId, inviteId, videoId } })
 }

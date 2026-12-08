@@ -10,10 +10,14 @@ import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.businesscenter.TkTi
 import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.businesscenter.TkTiktokBusinessCenterTtoPrerequisiteVO;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokBusinessCenterService;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokOneSavedInvites;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiException;
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -30,19 +34,23 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 @RestController
 @RequestMapping("/tk/tiktok-business-center")
 @Validated
+@Slf4j
 public class TkTiktokBusinessCenterController {
 
     @Resource
     private TkTiktokBusinessCenterService businessCenterService;
     @Resource
     private TkBusinessSubmissionService submissions;
+    @Resource
+    private TkTiktokOneSavedInvites savedInvites;
 
     @PostMapping("/tto/publish")
     @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
     @ApiAccessLog(enable = false)
     public CommonResult<TkBusinessSubmissionService.Task> submitTtoPublish(
             @Valid @RequestBody TkBusinessSubmissionService.AdminRequest request) {
-        return submissionResult(() -> submissions.submitAdmin(request));
+        return submissionResult(() -> request.getInviteId() == null ? submissions.submitAdmin(request)
+                : submissions.submitAdmin(request, savedInvites.resolveForAccount(request.getBusinessAccountId(), request.getInviteId())));
     }
 
     @GetMapping("/tto/publish")
@@ -62,6 +70,9 @@ public class TkTiktokBusinessCenterController {
             return success(supplier.get());
         } catch (TkOpenApiException ex) {
             return CommonResult.error(ex.getHttpStatus(), ex.getMessage());
+        } catch (DataAccessException ex) {
+            log.error("[ttoSubmission][database operation failed, errorType({})]", ex.getClass().getSimpleName());
+            return CommonResult.error(503, "数据库暂不可用，请稍后重试或核对操作结果");
         }
     }
 
@@ -304,6 +315,7 @@ public class TkTiktokBusinessCenterController {
     @PostMapping("/tto/join")
     @Operation(summary = "达人加入活动（POST /tto/creator/campaign/join/）")
     @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
+    @ApiAccessLog(enable = false)
     public CommonResult<Map<String, Object>> joinCampaign(@RequestParam("businessAccountId") Long businessAccountId,
                                                           @RequestParam("inviteLink") String inviteLink) {
         return success(businessCenterService.joinCampaign(businessAccountId, inviteLink));
@@ -312,9 +324,61 @@ public class TkTiktokBusinessCenterController {
     @PostMapping("/tto/link")
     @Operation(summary = "把视频挂到活动（POST /tto/creator/campaign/video/link/）")
     @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
+    @ApiAccessLog(enable = false)
     public CommonResult<Map<String, Object>> linkCampaignVideo(@RequestParam("businessAccountId") Long businessAccountId,
-                                                               @RequestParam("inviteLink") String inviteLink,
+                                                               @RequestParam(value = "inviteLink", required = false) String inviteLink,
+                                                               @RequestParam(value = "inviteId", required = false) String inviteId,
                                                                @RequestParam("videoId") String videoId) {
-        return success(businessCenterService.linkCampaignVideo(businessAccountId, inviteLink, videoId));
+        return submissionResult(() -> businessCenterService.linkCampaignVideo(businessAccountId,
+                inviteId == null ? inviteLink : savedInvites.requireJoined(businessAccountId, inviteId), videoId));
+    }
+
+    @GetMapping("/tto/invites")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:query')")
+    @ApiAccessLog(enable = false)
+    public CommonResult<List<TkTiktokOneSavedInvites.Invite>> listInvites() {
+        return submissionResult(savedInvites::list);
+    }
+
+    @PostMapping("/tto/invites/decode")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
+    @ApiAccessLog(enable = false)
+    public CommonResult<List<String>> decodeInvitePoster(@RequestParam("file") MultipartFile file) {
+        return submissionResult(() -> savedInvites.decodePoster(file));
+    }
+
+    @PostMapping("/tto/invites")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
+    @ApiAccessLog(enable = false)
+    public CommonResult<TkTiktokOneSavedInvites.Invite> saveInvite(@RequestBody TkTiktokOneSavedInvites.SaveRequest request) {
+        return submissionResult(() -> savedInvites.save(request));
+    }
+
+    @PutMapping("/tto/invites/{id}/remark")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
+    @ApiAccessLog(enable = false)
+    public CommonResult<TkTiktokOneSavedInvites.Invite> updateInviteRemark(@PathVariable("id") String id,
+            @RequestBody TkTiktokOneSavedInvites.RemarkRequest request) {
+        return submissionResult(() -> savedInvites.updateRemark(id, request));
+    }
+
+    @GetMapping("/tto/invites/{id}/status")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:query')")
+    public CommonResult<TkTiktokOneSavedInvites.JoinState> savedInviteStatus(@PathVariable("id") String id,
+            @RequestParam("businessAccountId") long accountId) {
+        return submissionResult(() -> savedInvites.status(accountId, id));
+    }
+
+    @PostMapping("/tto/invites/{id}/join")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
+    @ApiAccessLog(enable = false)
+    public CommonResult<TkTiktokOneSavedInvites.JoinState> joinSavedInvite(@PathVariable("id") String id,
+            @RequestParam("businessAccountId") long accountId) {
+        return submissionResult(() -> savedInvites.join(accountId, id));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public CommonResult<?> invalidRequestBody() {
+        return CommonResult.error(400, "请求内容格式不正确");
     }
 }

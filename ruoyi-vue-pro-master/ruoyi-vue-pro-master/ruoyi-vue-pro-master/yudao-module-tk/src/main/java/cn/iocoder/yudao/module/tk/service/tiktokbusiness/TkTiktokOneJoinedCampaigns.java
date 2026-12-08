@@ -8,19 +8,20 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokOneSavedInvites.JoinState;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
 class TkTiktokOneJoinedCampaigns {
-    private static final String SELECT = "SELECT open_id,official_invite_link FROM tk_tiktok_one_campaign_join"
+    private static final String SELECT = "SELECT open_id,official_invite_link,join_status FROM tk_tiktok_one_campaign_join"
             + " WHERE tenant_id=? AND company_id=? AND business_account_id=? AND open_id=?"
-            + " AND official_invite_link=? AND join_status='JOINED_CONFIRMED' AND deleted=FALSE";
+            + " AND deleted=FALSE";
     private final JdbcTemplate jdbc;
 
     boolean contains(TkTiktokBusinessAccountDO account, String invite) {
         if (!canStore(account, invite)) return false;
-        // The production collation ignores case; creator IDs and invite tokens do not.
-        return Boolean.TRUE.equals(jdbc.query(SELECT, rs -> {
+        return Boolean.TRUE.equals(jdbc.query(SELECT + " AND official_invite_link=? AND join_status='JOINED_CONFIRMED'", rs -> {
             while (rs.next()) {
                 if (account.getOpenId().equals(rs.getString(1)) && invite.equals(rs.getString(2))) return true;
             }
@@ -28,15 +29,47 @@ class TkTiktokOneJoinedCampaigns {
         }, account.getTenantId(), account.getCompanyId(), account.getId(), account.getOpenId(), invite));
     }
 
+    JoinState status(TkTiktokBusinessAccountDO account, String invite) {
+        if (!canStore(account, invite)) return JoinState.NEEDS_JOIN;
+        int fragment = invite.indexOf('#');
+        String base = fragment < 0 ? invite : invite.substring(0, fragment);
+        String pattern = base.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "#%linkSource=%";
+        // The production collation ignores case; creator IDs and invite tokens do not.
+        return jdbc.query(SELECT + " AND (official_invite_link=? OR official_invite_link LIKE ? ESCAPE '!') ORDER BY id DESC", rs -> {
+            JoinState latest = JoinState.NEEDS_JOIN;
+            while (rs.next()) {
+                String stored = rs.getString(2);
+                if (!account.getOpenId().equals(rs.getString(1))) continue;
+                try {
+                    if (!invite.equals(stored) && !invite.equals(TkTiktokOneSavedInvites.clean(stored))) continue;
+                } catch (IllegalArgumentException ex) {
+                    continue;
+                }
+                String state = rs.getString(3);
+                if ("JOINED_CONFIRMED".equals(state)) return JoinState.JOINED_CONFIRMED;
+                if (latest == JoinState.NEEDS_JOIN) {
+                    if ("JOIN_FAILED".equals(state)) latest = JoinState.JOIN_FAILED;
+                    if ("UNKNOWN".equals(state) || "PENDING".equals(state)) latest = JoinState.UNKNOWN;
+                }
+            }
+            return latest;
+        }, account.getTenantId(), account.getCompanyId(), account.getId(), account.getOpenId(), invite, pattern);
+    }
+
+    void record(TkTiktokBusinessAccountDO account, String invite, JoinState state, JsonNode response) {
+        String requestId = response == null ? null : TkTiktokBusinessApiClient.firstText(response, "request_id", "requestId");
+        jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,"
+                        + "official_invite_link,join_status,tiktok_request_id,joined_time) VALUES (?,?,?,?,?,?,?,"
+                        + (state == JoinState.JOINED_CONFIRMED ? "CURRENT_TIMESTAMP" : "NULL") + ")",
+                account.getTenantId(), account.getCompanyId(), account.getId(), account.getOpenId(), invite,
+                state.name(), requestId != null && requestId.length() <= 128 ? requestId : null);
+    }
+
     void recordSuccess(TkTiktokBusinessAccountDO account, String invite, JsonNode response) {
         if (!canStore(account, invite) || !confirmed(response)) return;
         try {
             if (contains(account, invite)) return;
-            String requestId = TkTiktokBusinessApiClient.firstText(response, "request_id", "requestId");
-            jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,"
-                            + "official_invite_link,join_status,tiktok_request_id,joined_time) VALUES (?,?,?,?,?,'JOINED_CONFIRMED',?,CURRENT_TIMESTAMP)",
-                    account.getTenantId(), account.getCompanyId(), account.getId(), account.getOpenId(), invite,
-                    requestId != null && requestId.length() <= 128 ? requestId : null);
+            record(account, invite, JoinState.JOINED_CONFIRMED, response);
         } catch (DataAccessException ex) {
             log.warn("[recordSuccess][could not persist TikTok One join for account({}), errorType({})]",
                     account.getId(), ex.getClass().getSimpleName());

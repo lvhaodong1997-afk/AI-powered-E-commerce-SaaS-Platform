@@ -1,0 +1,171 @@
+package cn.iocoder.yudao.module.tk.service.tiktokbusiness;
+
+import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokBusinessAccountDO;
+import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiException;
+import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
+import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.client.j2se.MatrixToImageWriter;
+import com.google.zxing.qrcode.QRCodeWriter;
+import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+
+import javax.imageio.ImageIO;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.util.List;
+import java.util.UUID;
+
+import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokOneSavedInvites.JoinState;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.*;
+
+class TkTiktokOneSavedInvitesTest {
+    private static final String LINK = "https://www.tiktok.com/t/ZS9Test-AbC/?x=%2F";
+    private final TkDataScopeService scope = mock(TkDataScopeService.class);
+    private final TkTiktokBusinessAccountService accounts = mock(TkTiktokBusinessAccountService.class);
+    private final TkTiktokBusinessTokenService tokens = mock(TkTiktokBusinessTokenService.class);
+    private final TkTiktokBusinessApiClient api = mock(TkTiktokBusinessApiClient.class);
+    private TkTiktokOneSavedInvites invites;
+    private TkTiktokOneJoinedCampaigns joins;
+
+    @BeforeEach
+    void setup() {
+        JdbcTemplate jdbc = new JdbcTemplate(new UnpooledDataSource("org.h2.Driver",
+                "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", ""));
+        jdbc.execute("CREATE TABLE tk_tiktok_one_saved_invite (id CHAR(36) PRIMARY KEY,tenant_id BIGINT,"
+                + "company_id BIGINT,user_id BIGINT,invite_link VARCHAR(1024),link_hash CHAR(64),remark VARCHAR(200),"
+                + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,UNIQUE(tenant_id,company_id,user_id,link_hash))");
+        jdbc.execute("CREATE TABLE tk_tiktok_one_campaign_join (id BIGINT AUTO_INCREMENT PRIMARY KEY,"
+                + "tenant_id BIGINT,company_id BIGINT,business_account_id BIGINT,open_id VARCHAR_IGNORECASE(128),"
+                + "official_invite_link VARCHAR_IGNORECASE(1024),join_status VARCHAR(32),tiktok_request_id VARCHAR(128),"
+                + "joined_time TIMESTAMP,deleted BOOLEAN DEFAULT FALSE)");
+        joins = new TkTiktokOneJoinedCampaigns(jdbc);
+        invites = new TkTiktokOneSavedInvites(jdbc, scope, accounts, tokens, api, joins);
+        setOwner(1, 2, 7);
+    }
+
+    @Test
+    void stripsOnlyKnownFragmentParameters() {
+        assertEquals(LINK, TkTiktokOneSavedInvites.clean(LINK + "#linkSource=QRCode"));
+        assertEquals(LINK + "#joinSource=1&x=%2f", TkTiktokOneSavedInvites.clean(
+                LINK + "#joinSource=1&linkSource=DirectLink&x=%2f"));
+        assertEquals(LINK + "#linkSource=Other", TkTiktokOneSavedInvites.clean(LINK + "#linkSource=Other"));
+        assertThrows(IllegalArgumentException.class, () -> TkTiktokOneSavedInvites.clean("https://tiktok.com.example.org/t/123"));
+    }
+
+    @Test
+    void extractsInvitationFromPngWithoutResolvingIt() throws Exception {
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        MatrixToImageWriter.writeToStream(new QRCodeWriter().encode(LINK + "#linkSource=QRCode",
+                BarcodeFormat.QR_CODE, 300, 300), "PNG", png);
+        assertEquals(List.of(LINK), TkTiktokOneSavedInvites.decode(
+                new MockMultipartFile("file", "poster.png", "image/png", png.toByteArray())));
+        assertThrows(IllegalArgumentException.class, () -> TkTiktokOneSavedInvites.decode(
+                new MockMultipartFile("file", "not-image.png", "image/png", new byte[]{1, 2, 3})));
+    }
+
+    @Test
+    void returnsAllOfficialChoicesFromAJpeg() throws Exception {
+        BufferedImage poster = new BufferedImage(900, 300, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = poster.createGraphics();
+        String second = "https://www.tiktok.com/t/Second/";
+        try {
+            List<String> codes = List.of(LINK, second, "https://example.org/no");
+            for (int i = 0; i < codes.size(); i++) {
+                graphics.drawImage(MatrixToImageWriter.toBufferedImage(new QRCodeWriter().encode(codes.get(i),
+                        BarcodeFormat.QR_CODE, 300, 300)), i * 300, 0, null);
+            }
+        } finally {
+            graphics.dispose();
+        }
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ImageIO.write(poster, "JPEG", bytes);
+        List<String> decoded = TkTiktokOneSavedInvites.decode(new MockMultipartFile("file", "poster.jpg", "image/jpeg", bytes.toByteArray()));
+        assertEquals(java.util.Set.of(LINK, second), new java.util.HashSet<>(decoded));
+    }
+
+    @Test
+    void savesOnlyCleanLinksAndIsolatesEveryOwnerDimension() {
+        TkTiktokOneSavedInvites.Invite original = save(LINK + "#linkSource=DirectLink", "original");
+        assertEquals(LINK, original.getInviteLink());
+        assertEquals(original, save(LINK + "#linkSource=QRCode", "ignored"));
+        assertNotEquals(original.getId(), save(LINK.replace("AbC", "abc"), "case-sensitive").getId());
+        TkTiktokOneSavedInvites.RemarkRequest remark = new TkTiktokOneSavedInvites.RemarkRequest();
+        remark.setRemark("updated");
+        assertEquals("updated", invites.updateRemark(original.getId(), remark).getRemark());
+        assertEquals("updated", save(LINK, "ignored").getRemark());
+
+        for (long[] owner : new long[][]{{2, 2, 7}, {1, 3, 7}, {1, 2, 8}}) {
+            setOwner(owner[0], owner[1], owner[2]);
+            assertEquals(List.of(), invites.list());
+            assertThrows(TkOpenApiException.class, () -> invites.updateRemark(original.getId(), remark));
+            assertNotEquals(original.getId(), save(LINK, "private").getId());
+        }
+        verifyNoInteractions(api, accounts, tokens);
+    }
+
+    @Test
+    void onlyConfirmedOutcomesUnlockTheSavedLinkAndSkipRepeatedJoins() throws Exception {
+        String id = save(LINK, "test").getId();
+        TkTiktokBusinessAccountDO account = TkTiktokBusinessAccountDO.builder().id(4L).companyId(2L).openId("open").build();
+        account.setTenantId(1L);
+        when(accounts.getAuthorizedAccount(4L)).thenReturn(account);
+        when(tokens.getValidAccessToken(4L)).thenReturn("test-token");
+        ObjectMapper json = new ObjectMapper();
+        when(api.joinCreatorCampaign(eq("test-token"), argThat(body -> LINK.equals(body.get("tto_invite_link")))))
+                .thenThrow(new IllegalStateException("timeout"))
+                .thenReturn(json.readTree("{\"code\":4,\"message\":\"already joined\"}"), json.readTree("{\"code\":0}"));
+
+        assertEquals(JoinState.NEEDS_JOIN, invites.status(4L, id));
+        assertEquals(LINK, invites.resolveForAccount(4L, id));
+        assertThrows(TkOpenApiException.class, () -> invites.requireJoined(4L, id));
+        assertEquals(JoinState.UNKNOWN, invites.join(4L, id));
+        assertEquals(JoinState.UNKNOWN, invites.status(4L, id));
+        assertEquals(JoinState.JOIN_FAILED, invites.join(4L, id));
+        assertEquals(JoinState.JOIN_FAILED, invites.status(4L, id));
+        assertEquals(JoinState.JOINED_CONFIRMED, invites.join(4L, id));
+        assertEquals(JoinState.JOINED_CONFIRMED, invites.join(4L, id));
+        assertEquals(LINK, invites.requireJoined(4L, id));
+        verify(api, times(3)).joinCreatorCampaign(anyString(), anyMap());
+
+        account.setOpenId("OPEN");
+        assertEquals(JoinState.NEEDS_JOIN, invites.status(4L, id));
+        joins.record(account, LINK + "#linkSource=QRCode", JoinState.JOINED_CONFIRMED, null);
+        assertEquals(JoinState.JOINED_CONFIRMED, invites.status(4L, id));
+        assertEquals(JoinState.NEEDS_JOIN, joins.status(account, LINK.replace("AbC", "abc")));
+        String withFragment = LINK + "#keep=1";
+        String withMarker = LINK + "#linkSource=DirectLink&keep=1";
+        joins.record(account, withMarker, JoinState.JOINED_CONFIRMED, null);
+        assertEquals(JoinState.JOINED_CONFIRMED, joins.status(account, withFragment));
+        assertEquals(false, joins.contains(account, withFragment));
+        assertEquals(true, joins.contains(account, withMarker));
+
+        account.setCompanyId(3L);
+        assertThrows(TkOpenApiException.class, () -> invites.status(4L, id));
+        assertThrows(TkOpenApiException.class, () -> invites.resolveForAccount(4L, id));
+        account.setCompanyId(1L); // Shared site OAuth account.
+        assertEquals(LINK, invites.resolveForAccount(4L, id));
+        account.setTenantId(9L);
+        assertThrows(TkOpenApiException.class, () -> invites.resolveForAccount(4L, id));
+    }
+
+    private void setOwner(long tenant, long company, long user) {
+        when(scope.getCurrentScope()).thenReturn(new TkUserScope(user, tenant, "TENANT_ADMIN", company));
+        when(scope.getWritableCompanyId(null)).thenReturn(company);
+    }
+
+    private TkTiktokOneSavedInvites.Invite save(String link, String remark) {
+        TkTiktokOneSavedInvites.SaveRequest request = new TkTiktokOneSavedInvites.SaveRequest();
+        request.setInviteLink(link);
+        request.setRemark(remark);
+        return invites.save(request);
+    }
+}

@@ -406,14 +406,35 @@
           </el-alert>
           <el-form label-width="130px" class="mt-12px">
             <el-form-item label="官方邀请链接">
-              <el-input v-model="inviteLink" placeholder="粘贴官方邀请链接" />
+              <div class="flex flex-wrap gap-8px w-full min-w-0">
+                <el-select v-model="ttoInviteId" filterable clearable placeholder="选择已保存的邀请链接"
+                  :loading="ttoInvitesLoading" class="w-full max-w-560px">
+                  <el-option v-for="invite in ttoInvites" :key="invite.id" :value="invite.id" :label="ttoInviteLabel(invite)">
+                    <span :title="ttoInviteLabel(invite)">{{ ttoInviteLabel(invite) }}</span>
+                  </el-option>
+                </el-select>
+                <el-button :disabled="ttoInvitesLoading" @click="openTtoInviteDialog()" v-hasPermi="['tk:business-publish-center:create']">
+                  <Icon icon="ep:plus" class="mr-4px" />添加邀请
+                </el-button>
+                <el-button v-if="selectedTtoInvite" :disabled="ttoInvitesLoading" @click="openTtoInviteDialog(selectedTtoInvite)" v-hasPermi="['tk:business-publish-center:create']">编辑备注</el-button>
+              </div>
             </el-form-item>
-            <el-form-item>
-              <el-button type="primary" :disabled="!accountId || !inviteLink" @click="joinCampaign" v-hasPermi="['tk:business-publish-center:create']">达人加入活动</el-button>
+            <el-form-item label="达人加入状态">
+              <div class="flex flex-wrap items-center gap-8px">
+                <el-tag :type="ttoJoinTag" class="tto-join-status">{{ ttoJoinLabel }}</el-tag>
+                <el-tooltip content="刷新加入状态">
+                  <el-button aria-label="刷新加入状态" :loading="ttoJoinLoading" :disabled="!accountId || !ttoInviteId || ttoJoining" @click="loadTtoJoinState">
+                    <Icon icon="ep:refresh" />
+                  </el-button>
+                </el-tooltip>
+                <el-button type="primary" :loading="ttoJoining"
+                  :disabled="!accountId || !ttoInviteId || ttoJoinLoading || !ttoJoinState || ttoJoined"
+                  @click="joinCampaign" v-hasPermi="['tk:business-publish-center:create']">达人加入活动</el-button>
+              </div>
             </el-form-item>
             <el-form-item label="视频 ID">
               <el-input v-model="ttoVideoId" placeholder="要挂到活动的已发布视频 ID" class="!w-320px" />
-              <el-button class="ml-8px" type="primary" :disabled="!accountId || !inviteLink || !ttoVideoId" @click="linkVideo" v-hasPermi="['tk:business-publish-center:create']">把视频挂到活动</el-button>
+              <el-button class="ml-8px" type="primary" :loading="ttoLinking" :disabled="!ttoJoined || !ttoVideoId.trim()" @click="linkVideo" v-hasPermi="['tk:business-publish-center:create']">把视频挂到活动</el-button>
             </el-form-item>
             <el-form-item>
               <el-radio-group v-model="ttoSource">
@@ -436,9 +457,35 @@
               <el-input v-model="ttoCaption" type="textarea" maxlength="4000" :rows="2" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" :loading="ttoSubmitting" :disabled="!accountId || !inviteLink.trim() || ttoUploading || (ttoSource === 'READY' ? !ttoGenerationId : !ttoUploadedUrl)" @click="submitTtoPublish" v-hasPermi="['tk:business-publish-center:create']">发布并挂载</el-button>
+              <el-button type="primary" :loading="ttoSubmitting" :disabled="!ttoJoined || ttoUploading || (ttoSource === 'READY' ? !ttoGenerationId : !ttoUploadedUrl)" @click="submitTtoPublish" v-hasPermi="['tk:business-publish-center:create']">发布并挂载</el-button>
             </el-form-item>
           </el-form>
+          <el-dialog v-model="ttoInviteDialog" :title="ttoEditInviteId ? '编辑邀请备注' : '添加官方邀请'"
+            width="min(540px, calc(100vw - 32px))" append-to-body :close-on-click-modal="false"
+            :close-on-press-escape="!ttoInviteBusy" :show-close="!ttoInviteBusy">
+            <el-form label-position="top" @submit.prevent>
+              <el-form-item v-if="!ttoEditInviteId" label="邀请海报">
+                <el-upload accept=".png,.jpg,.jpeg" :show-file-list="false" :disabled="ttoInviteBusy" :http-request="decodeTtoPoster">
+                  <el-button :loading="ttoDecoding" :disabled="ttoInviteSaving"><Icon icon="ep:upload" class="mr-4px" />上传 PNG / JPG</el-button>
+                </el-upload>
+              </el-form-item>
+              <el-form-item label="邀请链接">
+                <el-select v-if="ttoDecodedLinks.length > 1" v-model="ttoInviteDraft.inviteLink" placeholder="选择识别到的邀请链接" class="w-full mb-8px" :disabled="ttoInviteBusy">
+                  <el-option v-for="link in ttoDecodedLinks" :key="link" :value="link" :label="link" />
+                </el-select>
+                <el-input v-if="ttoDecodedLinks.length <= 1 || ttoInviteDraft.inviteLink" v-model="ttoInviteDraft.inviteLink"
+                  type="textarea" :rows="2" :readonly="Boolean(ttoEditInviteId) || ttoDecodedLinks.length > 1"
+                  :disabled="ttoInviteBusy" maxlength="2048" placeholder="粘贴官方邀请链接" />
+              </el-form-item>
+              <el-form-item label="备注">
+                <el-input v-model="ttoInviteDraft.remark" :disabled="ttoInviteBusy" maxlength="200" show-word-limit placeholder="例如：品牌名或项目名" />
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button :disabled="ttoInviteBusy" @click="ttoInviteDialog = false">取消</el-button>
+              <el-button type="primary" :loading="ttoInviteSaving" :disabled="ttoDecoding || !ttoInviteDraft.inviteLink.trim()" @click="saveTtoInvite">保存</el-button>
+            </template>
+          </el-dialog>
           <el-table :data="ttoHistory" v-loading="ttoHistoryLoading" empty-text="暂无发布并挂载记录">
             <el-table-column label="提交时间" min-width="170"><template #default="{ row }">{{ formatTimestamp(row.createdAt) }}</template></el-table-column>
             <el-table-column label="达人加入" min-width="100"><template #default="{ row }">{{ ttoStateLabel(row.joinStatus) }}</template></el-table-column>
@@ -510,7 +557,9 @@ import {
   type TkBusinessCenterPublishVO,
   type TkBusinessCenterReadyVideoVO,
   type TkBusinessCenterTtoPrerequisiteVO,
-  type TkBusinessAttachTask
+  type TkBusinessAttachTask,
+  type TkTtoSavedInvite,
+  type TkTtoJoinState
 } from '@/api/tk/businessPublishCenter'
 import { Qrcode } from '@/components/Qrcode'
 import TiktokProjectEntry from './components/TiktokProjectEntry.vue'
@@ -580,7 +629,35 @@ const sparkRecommend = ref<any[]>([])
 const sparkRecommendKeys = ref<string[]>([])
 
 const ttoInfo = ref<TkBusinessCenterTtoPrerequisiteVO>()
-const inviteLink = ref('')
+const ttoInvites = ref<TkTtoSavedInvite[]>([])
+const ttoInvitesLoading = ref(false)
+const ttoInviteId = ref<string>()
+const selectedTtoInvite = computed(() => ttoInvites.value.find((invite) => invite.id === ttoInviteId.value))
+const ttoInviteDialog = ref(false)
+const ttoEditInviteId = ref<string>()
+const ttoInviteDraft = reactive({ inviteLink: '', remark: '' })
+const ttoDecodedLinks = ref<string[]>([])
+const ttoDecoding = ref(false)
+const ttoInviteSaving = ref(false)
+const ttoInviteBusy = computed(() => ttoDecoding.value || ttoInviteSaving.value)
+const ttoJoinLoading = ref(false)
+const ttoJoinState = ref<TkTtoJoinState>()
+const ttoJoining = ref(false)
+const ttoLinking = ref(false)
+let ttoJoinRequest = 0
+const ttoJoined = computed(() => !ttoJoinLoading.value && ttoJoinState.value === 'JOINED_CONFIRMED')
+const ttoJoinLabel = computed(() => {
+  if (!accountId.value || !ttoInviteId.value) return '请选择达人账号和邀请链接'
+  if (ttoJoinLoading.value) return '查询中'
+  switch (ttoJoinState.value) {
+    case 'JOINED_CONFIRMED': return '已加入本项目'
+    case 'NEEDS_JOIN': return '需要加入本项目（ClipForge 暂无确认记录）'
+    case 'JOIN_FAILED': return '加入失败'
+    case 'UNKNOWN': return '结果待核对'
+    default: return '状态查询失败'
+  }
+})
+const ttoJoinTag = computed(() => ttoJoined.value ? 'success' : ttoJoinState.value === 'JOIN_FAILED' ? 'danger' : 'info')
 const ttoVideoId = ref('')
 const ttoSource = ref<'READY' | 'UPLOAD'>('READY')
 const ttoGenerationId = ref<number>()
@@ -1471,14 +1548,118 @@ async function loadTto() {
   ttoInfo.value = await TkBusinessPublishCenterApi.getTtoPrerequisites()
 }
 
+function ttoInviteLabel(invite: TkTtoSavedInvite) {
+  return invite.remark ? `${invite.remark} · ${invite.inviteLink}` : invite.inviteLink
+}
+
+async function loadTtoInvites() {
+  ttoInvitesLoading.value = true
+  try {
+    ttoInvites.value = await TkBusinessPublishCenterApi.listTtoInvites()
+  } finally {
+    ttoInvitesLoading.value = false
+  }
+}
+
+function openTtoInviteDialog(invite?: TkTtoSavedInvite) {
+  ttoEditInviteId.value = invite?.id
+  Object.assign(ttoInviteDraft, { inviteLink: invite?.inviteLink || '', remark: invite?.remark || '' })
+  ttoDecodedLinks.value = []
+  ttoInviteDialog.value = true
+}
+
+async function decodeTtoPoster({ file }: { file: File }) {
+  if (ttoInviteBusy.value) return
+  if (file.size > 8 * 1024 * 1024) {
+    message.warning('请选择不超过 8 MB 的 PNG 或 JPEG 海报')
+    return
+  }
+  ttoDecoding.value = true
+  try {
+    const data = new FormData()
+    data.append('file', file)
+    const links = await TkBusinessPublishCenterApi.decodeTtoInvitePoster(data)
+    ttoDecodedLinks.value = links
+    ttoInviteDraft.inviteLink = links.length === 1 ? links[0] : ''
+  } finally {
+    ttoDecoding.value = false
+  }
+}
+
+async function saveTtoInvite() {
+  if (ttoInviteBusy.value || !ttoInviteDraft.inviteLink.trim()) return
+  ttoInviteSaving.value = true
+  try {
+    const invite = ttoEditInviteId.value
+      ? await TkBusinessPublishCenterApi.updateTtoInviteRemark(ttoEditInviteId.value, ttoInviteDraft.remark)
+      : await TkBusinessPublishCenterApi.saveTtoInvite(ttoInviteDraft)
+    ttoInvites.value = [invite, ...ttoInvites.value.filter((row) => row.id !== invite.id)]
+    ttoInviteId.value = invite.id
+    ttoInviteDialog.value = false
+    message.success('邀请已保存')
+  } finally {
+    ttoInviteSaving.value = false
+  }
+}
+
+async function loadTtoJoinState() {
+  const request = ++ttoJoinRequest
+  const account = accountId.value
+  const invite = ttoInviteId.value
+  ttoJoinState.value = undefined
+  ttoJoinLoading.value = Boolean(account && invite)
+  if (!account || !invite) return
+  try {
+    const state = await TkBusinessPublishCenterApi.getTtoJoinState(invite, account)
+    if (request === ttoJoinRequest) ttoJoinState.value = state
+  } catch {
+    // Request errors are surfaced by the shared HTTP client.
+  } finally {
+    if (request === ttoJoinRequest) ttoJoinLoading.value = false
+  }
+}
+
 async function joinCampaign() {
-  ttoResult.value = await TkBusinessPublishCenterApi.joinCampaign(accountId.value!, inviteLink.value)
-  message.success('已提交加入活动')
+  const account = accountId.value
+  const invite = ttoInviteId.value
+  if (!account || !invite || !ttoJoinState.value || ttoJoined.value || ttoJoining.value) return
+  if (ttoJoinState.value === 'UNKNOWN') {
+    try {
+      await ElMessageBox.confirm('上次结果尚未确认。请先在 TikTok 核对，确认未加入后再试。', '重新加入活动', { type: 'warning' })
+    } catch {
+      return
+    }
+    if (account !== accountId.value || invite !== ttoInviteId.value || ttoJoined.value || ttoJoining.value) return
+  }
+  ttoJoining.value = true
+  const applyState = (state: TkTtoJoinState) => {
+    if (account === accountId.value && invite === ttoInviteId.value) {
+      ttoJoinRequest++
+      ttoJoinLoading.value = false
+      ttoJoinState.value = state
+    }
+  }
+  try {
+    applyState(await TkBusinessPublishCenterApi.joinSavedTtoInvite(invite, account))
+  } catch {
+    applyState('UNKNOWN')
+  } finally {
+    ttoJoining.value = false
+  }
 }
 
 async function linkVideo() {
-  ttoResult.value = await TkBusinessPublishCenterApi.linkCampaignVideo(accountId.value!, inviteLink.value, ttoVideoId.value)
-  message.success('已提交把视频挂到活动')
+  const account = accountId.value
+  const invite = ttoInviteId.value
+  if (!account || !invite || !ttoJoined.value || !ttoVideoId.value.trim() || ttoLinking.value) return
+  ttoLinking.value = true
+  try {
+    const result = await TkBusinessPublishCenterApi.linkSavedTtoVideo(account, invite, ttoVideoId.value.trim())
+    if (account === accountId.value && invite === ttoInviteId.value) ttoResult.value = result
+    message.success('已提交把视频挂到活动')
+  } finally {
+    ttoLinking.value = false
+  }
 }
 
 function ttoStateLabel(state?: string) {
@@ -1526,17 +1707,22 @@ async function loadTtoHistory(background = false) {
 
 async function submitTtoPublish() {
   const selected = accountId.value
-  if (!selected || ttoSubmitting.value) return
-  const input = { businessAccountId: selected, officialInviteLink: inviteLink.value.trim(), caption: ttoCaption.value.trim(),
+  const invite = selectedTtoInvite.value
+  if (!selected || !invite || !ttoJoined.value || ttoSubmitting.value) return
+  const inviteId = invite.id
+  const input = { businessAccountId: selected, inviteId, caption: ttoCaption.value.trim(),
     generationTaskId: ttoSource.value === 'READY' ? ttoGenerationId.value : undefined,
     videoUrl: ttoSource.value === 'UPLOAD' ? ttoUploadedUrl.value : undefined }
-  if (!input.officialInviteLink || (!input.generationTaskId && !input.videoUrl)) return
-  const signature = JSON.stringify(input)
+  if (!input.generationTaskId && !input.videoUrl) return
+  // Keep the same key as the previous direct-link UI for an identical publish.
+  const signature = JSON.stringify({ businessAccountId: selected, officialInviteLink: invite.inviteLink,
+    caption: input.caption, generationTaskId: input.generationTaskId, videoUrl: input.videoUrl })
   await ElMessageBox.confirm('确认将此视频公开发布并提交到 TikTok One 活动？', '发布并挂载', { type: 'warning' })
-  if (ttoSubmitting.value || accountId.value !== selected) return
+  if (ttoSubmitting.value || accountId.value !== selected || ttoInviteId.value !== inviteId || !ttoJoined.value) return
   ttoSubmitting.value = true
   try {
     const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(signature))
+    if (accountId.value !== selected || ttoInviteId.value !== inviteId || !ttoJoined.value) return
     const idempotencyKey = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
     const result = await TkBusinessPublishCenterApi.submitTtoPublish({ ...input, idempotencyKey })
     if (result.state === 'UNKNOWN') message.warning('TikTok 受理结果待核对，请勿重复发布')
@@ -1563,7 +1749,12 @@ watch([accountId, () => publishForm.mediaType, () => publishForm.draft], () => {
   Object.assign(postChoices, { privacyLevel: undefined, comment: false, duet: false, stitch: false })
 }, { flush: 'sync' })
 
-watch([accountId, activeTab], ([id, tab], [previousId]) => {
+watch([accountId, ttoInviteId], () => {
+  ttoResult.value = undefined
+  void loadTtoJoinState()
+}, { flush: 'sync' })
+
+watch([accountId, activeTab], ([id, tab], [previousId, previousTab]) => {
   if (id !== previousId) {
     settingsRequest++
     videoSettings.value = undefined
@@ -1572,6 +1763,7 @@ watch([accountId, activeTab], ([id, tab], [previousId]) => {
   }
   if (tab === 'publish' && id && !settingsReady.value && !settingsLoading.value) void loadSettings()
   if (tab === 'tto') void loadTtoHistory().catch(() => {})
+  if (tab === 'tto' && previousTab !== 'tto') void loadTtoInvites().catch(() => {})
 })
 
 onMounted(() => {
@@ -1593,6 +1785,13 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.tto-join-status {
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .biz-center {
   display: flex;
   flex-direction: column;

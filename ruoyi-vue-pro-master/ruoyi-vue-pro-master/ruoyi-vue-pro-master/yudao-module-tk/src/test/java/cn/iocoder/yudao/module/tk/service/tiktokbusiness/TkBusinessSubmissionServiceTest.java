@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.tk.service.tiktokbusiness;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokBusinessAccountDO;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokBusinessAccountMapper;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiException;
+import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService.AdminRequest;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService.Owner;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionService.Task;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,7 +56,9 @@ class TkBusinessSubmissionServiceTest {
         account.setTenantId(1L);
         when(accounts.selectById(3L)).thenReturn(account);
         when(tokens.getValidAccessToken(3L)).thenReturn("test-token");
-        service = new TkBusinessSubmissionService(jdbc, null, null, accounts, tokens, api,
+        TkTiktokBusinessCenterServiceImpl center = mock(TkTiktokBusinessCenterServiceImpl.class);
+        when(center.resolveAttachmentVideo(null, VIDEO.get(0), 1L, 2L)).thenReturn(VIDEO.get(0));
+        service = new TkBusinessSubmissionService(jdbc, center, mock(TkDataScopeService.class), accounts, tokens, api,
                 new TkTiktokOneJoinedCampaigns(jdbc));
     }
 
@@ -192,6 +196,25 @@ class TkBusinessSubmissionServiceTest {
         verify(api).joinCreatorCampaign(anyString(), anyMap());
         verify(api, never()).publishBrandedVideo(anyString(), anyMap());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM tk_tiktok_one_campaign_join WHERE join_status='JOINED_CONFIRMED'", Integer.class));
+    }
+
+    @Test
+    void savedInvitePublishRequiresPriorJoinAndIgnoresClientLink() throws Exception {
+        AdminRequest request = new AdminRequest();
+        request.setBusinessAccountId(3L);
+        request.setOfficialInviteLink("https://www.tiktok.com/t/ClientValue/");
+        request.setVideoUrl(VIDEO.get(0));
+        request.setIdempotencyKey("saved-invite");
+        assertThrows(TkOpenApiException.class, () -> service.submitAdmin(request, LINK));
+        verifyNoInteractions(api);
+
+        joined(1, 2, 3, "open-id", LINK + "#linkSource=DirectLink");
+        when(api.publishBrandedVideo(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":0,\"data\":{\"share_id\":\"new-share\"}}"));
+        assertEquals("PROCESSING", service.submitAdmin(request, LINK).getState());
+        verify(api).publishBrandedVideo(anyString(), argThat(body ->
+                LINK.equals(((java.util.Map<?, ?>) body.get("post_info")).get("tto_invite_link"))));
+        verify(api, never()).joinCreatorCampaign(anyString(), anyMap());
     }
 
     private void joined(long tenant, long company, long account, String openId, String invite) {
