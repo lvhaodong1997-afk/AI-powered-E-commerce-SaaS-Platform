@@ -48,6 +48,7 @@ class TkBusinessSubmissionServiceTest {
         jdbc.execute("CREATE TABLE tk_tiktok_one_campaign_join (id BIGINT AUTO_INCREMENT PRIMARY KEY,"
                 + " tenant_id BIGINT, company_id BIGINT, business_account_id BIGINT, open_id VARCHAR_IGNORECASE(128),"
                 + " official_invite_link VARCHAR_IGNORECASE(1024), join_status VARCHAR(32), tiktok_request_id VARCHAR(128),"
+                + " fail_reason VARCHAR(1024), create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
                 + " joined_time TIMESTAMP, deleted BOOLEAN DEFAULT FALSE)");
         TkTiktokBusinessAccountMapper accounts = mock(TkTiktokBusinessAccountMapper.class);
         TkTiktokBusinessTokenService tokens = mock(TkTiktokBusinessTokenService.class);

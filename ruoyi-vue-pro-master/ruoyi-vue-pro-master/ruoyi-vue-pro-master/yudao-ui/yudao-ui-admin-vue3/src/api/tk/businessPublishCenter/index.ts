@@ -66,6 +66,14 @@ export interface TkTtoSavedInvite {
 
 export type TkTtoJoinState = 'JOINED_CONFIRMED' | 'NEEDS_JOIN' | 'JOIN_FAILED' | 'UNKNOWN'
 
+export interface TkTtoJoinDetail {
+  state: TkTtoJoinState
+  ongoingCollabs: boolean
+  reason?: string
+  requestId?: string
+  attemptedAt?: string | number
+}
+
 const BASE = '/tk/tiktok-business-center'
 
 export interface TkBusinessAttachTask {
@@ -192,6 +200,8 @@ export const TkBusinessPublishCenterApi = {
     request.put<TkTtoSavedInvite>({ url: `${BASE}/tto/invites/${id}/remark`, data: { remark } }),
   getTtoJoinState: (id: string, businessAccountId: number) =>
     request.get<TkTtoJoinState>({ url: `${BASE}/tto/invites/${id}/status`, params: { businessAccountId } }),
+  getTtoJoinDetail: (id: string, businessAccountId: number) =>
+    request.get<TkTtoJoinDetail>({ url: `${BASE}/tto/invites/${id}/join-detail`, params: { businessAccountId } }),
   joinSavedTtoInvite: (id: string, businessAccountId: number) =>
     request.post<TkTtoJoinState>({ url: `${BASE}/tto/invites/${id}/join`, params: { businessAccountId }, timeout: 120000 }),
   submitTtoPublish: (data: { businessAccountId: number; officialInviteLink?: string; inviteId?: string; generationTaskId?: number; videoUrl?: string; caption?: string; idempotencyKey: string }) =>

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneInviteLinkRules;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.zxing.Binarizer;
 import com.google.zxing.BinaryBitmap;
@@ -33,6 +34,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -55,6 +57,7 @@ public class TkTiktokOneSavedInvites {
     private static final RowMapper<Invite> ROW = (rs, index) -> new Invite(rs.getString(1), rs.getString(2), rs.getString(3));
     private static final byte[] PNG = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
     private static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
+    static final String ONGOING_COLLABS = "HasOngoingCollabs";
 
     private final JdbcTemplate jdbc;
     private final TkDataScopeService scope;
@@ -105,8 +108,12 @@ public class TkTiktokOneSavedInvites {
     }
 
     public JoinState status(long accountId, String id) {
+        return joinDetail(accountId, id).getState();
+    }
+
+    public JoinDetail joinDetail(long accountId, String id) {
         Owner owner = owner();
-        return joins.status(account(owner, accountId, false), require(owner, id).inviteLink);
+        return joins.detail(account(owner, accountId, false), require(owner, id).inviteLink);
     }
 
     public String resolveForAccount(long accountId, String id) {
@@ -149,9 +156,49 @@ public class TkTiktokOneSavedInvites {
     }
 
     static JoinState classify(JsonNode response) {
+        if (hasOngoingCollabs(response)) return JoinState.UNKNOWN;
         if (TkTiktokOneJoinedCampaigns.confirmed(response)) return JoinState.JOINED_CONFIRMED;
-        String code = response == null ? "" : response.path("code").asText();
-        return !"0".equals(code) && code.matches("-?\\d{1,16}") ? JoinState.JOIN_FAILED : JoinState.UNKNOWN;
+        return response != null && response.isObject()
+                && (errorCode(response) != null || TkTiktokBusinessApiClient.isBusinessError(response))
+                ? JoinState.JOIN_FAILED : JoinState.UNKNOWN;
+    }
+
+    static boolean hasOngoingCollabs(JsonNode response) {
+        if (response == null) return false;
+        for (String field : Arrays.asList("code", "error", "message")) {
+            if (ONGOING_COLLABS.equals(response.path(field).textValue())) return true;
+        }
+        return false;
+    }
+
+    static String joinReason(JoinState state, JsonNode response) {
+        if (response == null) return null;
+        if (state == JoinState.UNKNOWN && hasOngoingCollabs(response)) return ONGOING_COLLABS;
+        if (state != JoinState.JOIN_FAILED) return null;
+        String code = safeDetail(errorCode(response));
+        String message = safeDetail(response.path("message").textValue());
+        if (message == null && code == null) message = safeDetail(response.path("error").textValue());
+        if (code == null) return message;
+        if (message == null || message.equals(code) || message.length() + code.length() + 2 > 400) return code;
+        return code + ": " + message;
+    }
+
+    private static String errorCode(JsonNode response) {
+        String code = response.path("code").asText();
+        if (!"0".equals(code) && code.matches("-?\\d{1,16}|[A-Za-z][A-Za-z0-9_.-]{0,63}")) return code;
+        String error = response.path("error").textValue();
+        return error != null && error.matches("[A-Za-z][A-Za-z0-9_.-]{0,63}") ? error : null;
+    }
+
+    static String safeDetail(String text) {
+        if (text == null) return null;
+        String value = text.trim();
+        // Do not retain links, query parameters, or credential-shaped values in provider messages.
+        if (value.isEmpty() || value.length() > 400 || !value.matches("[\\p{L}\\p{N} .,:;!?_()'-]+")
+                || value.matches("(?is).*(?:bearer\\s|(?:token|secret|password|aio_?code|authorization)\\s*:|[A-Za-z0-9_-]{24,}).*")) {
+            return null;
+        }
+        return value;
     }
 
     private TkTiktokBusinessAccountDO account(Owner owner, long id, boolean writable) {
@@ -267,6 +314,16 @@ public class TkTiktokOneSavedInvites {
     }
 
     public enum JoinState { JOINED_CONFIRMED, NEEDS_JOIN, JOIN_FAILED, UNKNOWN }
+
+    @Value
+    public static class JoinDetail {
+        JoinState state;
+        boolean ongoingCollabs;
+        String reason;
+        String requestId;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        LocalDateTime attemptedAt;
+    }
 
     @Value
     public static class Invite {

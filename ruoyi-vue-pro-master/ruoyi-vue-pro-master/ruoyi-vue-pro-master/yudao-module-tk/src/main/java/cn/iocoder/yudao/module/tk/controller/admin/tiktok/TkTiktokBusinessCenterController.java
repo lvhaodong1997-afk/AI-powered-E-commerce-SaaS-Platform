@@ -369,6 +369,14 @@ public class TkTiktokBusinessCenterController {
         return submissionResult(() -> savedInvites.status(accountId, id));
     }
 
+    @GetMapping("/tto/invites/{id}/join-detail")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:query')")
+    @ApiAccessLog(enable = false)
+    public CommonResult<TkTiktokOneSavedInvites.JoinDetail> savedInviteJoinDetail(@PathVariable("id") String id,
+            @RequestParam("businessAccountId") long accountId) {
+        return submissionResult(() -> savedInvites.joinDetail(accountId, id));
+    }
+
     @PostMapping("/tto/invites/{id}/join")
     @PreAuthorize("@ss.hasPermission('tk:business-publish-center:create')")
     @ApiAccessLog(enable = false)

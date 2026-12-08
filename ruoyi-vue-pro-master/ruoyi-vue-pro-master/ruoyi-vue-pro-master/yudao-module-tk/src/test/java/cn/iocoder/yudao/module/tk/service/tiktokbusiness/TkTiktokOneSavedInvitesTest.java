@@ -37,12 +37,13 @@ class TkTiktokOneSavedInvitesTest {
     private final TkTiktokBusinessAccountService accounts = mock(TkTiktokBusinessAccountService.class);
     private final TkTiktokBusinessTokenService tokens = mock(TkTiktokBusinessTokenService.class);
     private final TkTiktokBusinessApiClient api = mock(TkTiktokBusinessApiClient.class);
+    private JdbcTemplate jdbc;
     private TkTiktokOneSavedInvites invites;
     private TkTiktokOneJoinedCampaigns joins;
 
     @BeforeEach
     void setup() {
-        JdbcTemplate jdbc = new JdbcTemplate(new UnpooledDataSource("org.h2.Driver",
+        jdbc = new JdbcTemplate(new UnpooledDataSource("org.h2.Driver",
                 "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", ""));
         jdbc.execute("CREATE TABLE tk_tiktok_one_saved_invite (id CHAR(36) PRIMARY KEY,tenant_id BIGINT,"
                 + "company_id BIGINT,user_id BIGINT,invite_link VARCHAR(1024),link_hash CHAR(64),remark VARCHAR(200),"
@@ -50,6 +51,7 @@ class TkTiktokOneSavedInvitesTest {
         jdbc.execute("CREATE TABLE tk_tiktok_one_campaign_join (id BIGINT AUTO_INCREMENT PRIMARY KEY,"
                 + "tenant_id BIGINT,company_id BIGINT,business_account_id BIGINT,open_id VARCHAR_IGNORECASE(128),"
                 + "official_invite_link VARCHAR_IGNORECASE(1024),join_status VARCHAR(32),tiktok_request_id VARCHAR(128),"
+                + "fail_reason VARCHAR(1024),create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
                 + "joined_time TIMESTAMP,deleted BOOLEAN DEFAULT FALSE)");
         joins = new TkTiktokOneJoinedCampaigns(jdbc);
         invites = new TkTiktokOneSavedInvites(jdbc, scope, accounts, tokens, api, joins);
@@ -203,6 +205,44 @@ class TkTiktokOneSavedInvitesTest {
         assertEquals(LINK, invites.resolveForAccount(4L, id));
         account.setTenantId(9L);
         assertThrows(TkOpenApiException.class, () -> invites.resolveForAccount(4L, id));
+    }
+
+    @Test
+    void distinguishesExactOngoingCollabFromOtherRejectionsAndKeepsPublishLocked() throws Exception {
+        String id = save(LINK, "test").getId();
+        TkTiktokBusinessAccountDO account = TkTiktokBusinessAccountDO.builder().id(4L).companyId(2L).openId("open").build();
+        account.setTenantId(1L);
+        when(accounts.getAuthorizedAccount(4L)).thenReturn(account);
+        when(tokens.getValidAccessToken(4L)).thenReturn("test-token");
+        ObjectMapper json = new ObjectMapper();
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(
+                json.readTree("{\"code\":4,\"message\":\"HasOngoingCollabs\",\"request_id\":\"request-1\"}"),
+                json.readTree("{\"code\":4,\"message\":\"NotHasOngoingCollabs\"}"),
+                json.readTree("{\"error\":\"InviteExpired\",\"message\":\"Invite expired: https://example.org/?token=secret\"}"));
+
+        assertEquals(JoinState.UNKNOWN, invites.join(4L, id));
+        assertEquals(JoinState.UNKNOWN, invites.status(4L, id));
+        assertThrows(TkOpenApiException.class, () -> invites.requireJoined(4L, id));
+        assertEquals("HasOngoingCollabs", latestReason());
+        assertEquals(true, invites.joinDetail(4L, id).isOngoingCollabs());
+        assertEquals("request-1", invites.joinDetail(4L, id).getRequestId());
+        assertNotEquals(null, invites.joinDetail(4L, id).getAttemptedAt());
+        assertEquals(JoinState.NEEDS_JOIN, invites.joinDetail(4L, save(LINK + "&different=1", "other").getId()).getState());
+        assertEquals(JoinState.JOIN_FAILED, invites.join(4L, id));
+        assertEquals("4: NotHasOngoingCollabs", latestReason());
+        assertEquals(false, invites.joinDetail(4L, id).isOngoingCollabs());
+        assertEquals("4: NotHasOngoingCollabs", invites.joinDetail(4L, id).getReason());
+        assertEquals(JoinState.JOIN_FAILED, invites.join(4L, id));
+        assertEquals("InviteExpired", latestReason());
+        assertEquals(JoinState.UNKNOWN, TkTiktokOneSavedInvites.classify(json.readTree("{\"code\":0,\"message\":\"HasOngoingCollabs\"}")));
+        joins.record(account, LINK, JoinState.JOIN_FAILED, null);
+        assertEquals(null, invites.joinDetail(4L, id).getReason());
+        setOwner(2, 2, 7);
+        assertThrows(TkOpenApiException.class, () -> invites.joinDetail(4L, id));
+    }
+
+    private String latestReason() {
+        return jdbc.queryForObject("SELECT fail_reason FROM tk_tiktok_one_campaign_join ORDER BY id DESC LIMIT 1", String.class);
     }
 
     private void setOwner(long tenant, long company, long user) {

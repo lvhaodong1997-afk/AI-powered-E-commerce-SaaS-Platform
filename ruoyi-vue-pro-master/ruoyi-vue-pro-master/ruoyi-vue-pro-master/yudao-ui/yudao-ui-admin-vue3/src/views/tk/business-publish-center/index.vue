@@ -431,6 +431,12 @@
                   :disabled="!accountId || !ttoInviteId || ttoJoinLoading || !ttoJoinState || ttoJoined"
                   @click="joinCampaign" v-hasPermi="['tk:business-publish-center:create']">达人加入活动</el-button>
               </div>
+              <div v-if="!ttoJoinLoading && (ttoJoinState === 'JOIN_FAILED' || ttoJoinDetail?.ongoingCollabs)"
+                class="w-full break-all text-13px leading-5 text-gray-600" aria-live="polite">
+                <div>{{ ttoJoinDetail?.reason || '本次未记录详细原因' }}</div>
+                <div v-if="ttoJoinDetail?.requestId">请求号：{{ ttoJoinDetail.requestId }}</div>
+                <div v-if="ttoJoinDetail?.attemptedAt">尝试时间：{{ formatTimestamp(ttoJoinDetail.attemptedAt) }}</div>
+              </div>
             </el-form-item>
             <el-form-item label="视频 ID">
               <el-input v-model="ttoVideoId" placeholder="要挂到活动的已发布视频 ID" class="!w-320px" />
@@ -559,6 +565,7 @@ import {
   type TkBusinessCenterTtoPrerequisiteVO,
   type TkBusinessAttachTask,
   type TkTtoSavedInvite,
+  type TkTtoJoinDetail,
   type TkTtoJoinState
 } from '@/api/tk/businessPublishCenter'
 import { Qrcode } from '@/components/Qrcode'
@@ -642,6 +649,7 @@ const ttoInviteSaving = ref(false)
 const ttoInviteBusy = computed(() => ttoDecoding.value || ttoInviteSaving.value)
 const ttoJoinLoading = ref(false)
 const ttoJoinState = ref<TkTtoJoinState>()
+const ttoJoinDetail = ref<TkTtoJoinDetail>()
 const ttoJoining = ref(false)
 const ttoLinking = ref(false)
 let ttoJoinRequest = 0
@@ -653,7 +661,7 @@ const ttoJoinLabel = computed(() => {
     case 'JOINED_CONFIRMED': return '已加入本项目'
     case 'NEEDS_JOIN': return '需要加入本项目（ClipForge 暂无确认记录）'
     case 'JOIN_FAILED': return '加入失败'
-    case 'UNKNOWN': return '结果待核对'
+    case 'UNKNOWN': return ttoJoinDetail.value?.ongoingCollabs ? '已有合作，待核对本项目' : '结果待核对'
     default: return '状态查询失败'
   }
 })
@@ -1607,11 +1615,15 @@ async function loadTtoJoinState() {
   const account = accountId.value
   const invite = ttoInviteId.value
   ttoJoinState.value = undefined
+  ttoJoinDetail.value = undefined
   ttoJoinLoading.value = Boolean(account && invite)
   if (!account || !invite) return
   try {
-    const state = await TkBusinessPublishCenterApi.getTtoJoinState(invite, account)
-    if (request === ttoJoinRequest) ttoJoinState.value = state
+    const detail = await TkBusinessPublishCenterApi.getTtoJoinDetail(invite, account)
+    if (request === ttoJoinRequest) {
+      ttoJoinDetail.value = detail
+      ttoJoinState.value = detail.state
+    }
   } catch {
     // Request errors are surfaced by the shared HTTP client.
   } finally {
@@ -1636,11 +1648,21 @@ async function joinCampaign() {
     if (account === accountId.value && invite === ttoInviteId.value) {
       ttoJoinRequest++
       ttoJoinLoading.value = false
+      ttoJoinDetail.value = undefined
       ttoJoinState.value = state
     }
   }
   try {
     applyState(await TkBusinessPublishCenterApi.joinSavedTtoInvite(invite, account))
+    if (account === accountId.value && invite === ttoInviteId.value) {
+      const request = ttoJoinRequest
+      try {
+        const detail = await TkBusinessPublishCenterApi.getTtoJoinDetail(invite, account)
+        if (request === ttoJoinRequest && detail.state === ttoJoinState.value) ttoJoinDetail.value = detail
+      } catch {
+        // Preserve the join outcome if the detail lookup fails.
+      }
+    }
   } catch {
     applyState('UNKNOWN')
   } finally {
