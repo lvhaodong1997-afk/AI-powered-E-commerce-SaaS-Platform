@@ -51,7 +51,7 @@ public class TkTiktokTtoTcmAccountServiceImpl implements TkTiktokTtoTcmAccountSe
         TkUserScope scope = requireScope();
         TenantUtils.execute(scope.getTenantId(), () -> {
             TkTiktokTtoTcmAccountDO account = accountMapper.selectById(id);
-            if (account == null) {
+            if (!isSiteAccount(account)) {
                 throw exception(TK_TIKTOK_TTO_TCM_ACCOUNT_NOT_EXISTS);
             }
             dataScopeService.validateWritable(account.getTenantId(), account.getCompanyId());
@@ -81,7 +81,7 @@ public class TkTiktokTtoTcmAccountServiceImpl implements TkTiktokTtoTcmAccountSe
         TkUserScope scope = requireScope();
         return TenantUtils.execute(scope.getTenantId(), () -> {
             TkTiktokTtoTcmAccountDO account = accountMapper.selectById(accountId);
-            if (account == null || !"AUTHORIZED".equals(account.getAuthStatus())
+            if (!isSiteAccount(account) || !"AUTHORIZED".equals(account.getAuthStatus())
                     || !"VALID".equals(account.getTokenStatus())
                     || StrUtil.isBlank(account.getAccessTokenCipher())) {
                 throw exception(TK_TIKTOK_TTO_TCM_ACCOUNT_NOT_EXISTS);
@@ -96,12 +96,16 @@ public class TkTiktokTtoTcmAccountServiceImpl implements TkTiktokTtoTcmAccountSe
         TkUserScope scope = requireScope();
         return TenantUtils.execute(scope.getTenantId(), () -> {
             TkTiktokTtoTcmAccountDO account = accountMapper.selectById(id);
-            if (account == null) {
+            if (!isSiteAccount(account)) {
                 throw exception(TK_TIKTOK_TTO_TCM_ACCOUNT_NOT_EXISTS);
             }
             dataScopeService.validateWritable(account.getTenantId(), account.getCompanyId());
             return account;
         });
+    }
+
+    private static boolean isSiteAccount(TkTiktokTtoTcmAccountDO account) {
+        return account != null && account.getTenantId() != null && account.getTenantId() > 0;
     }
 
     private TkTiktokTtoTcmAccountRespVO toResp(TkTiktokTtoTcmAccountDO account) {

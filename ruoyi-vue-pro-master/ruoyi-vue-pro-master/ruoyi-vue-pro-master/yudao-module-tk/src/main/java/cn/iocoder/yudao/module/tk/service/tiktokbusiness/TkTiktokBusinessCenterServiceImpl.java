@@ -339,6 +339,7 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
             throw exception(TK_TIKTOK_BUSINESS_PUBLISH_NOT_EXISTS);
         }
         dataScopeService.validateReadable(record.getTenantId(), record.getCompanyId(), null);
+        accountService.getAccount(record.getBusinessAccountId());
         if (StrUtil.isBlank(record.getShareId())) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "该记录还没有官方 publish_id，无法轮询");
         }

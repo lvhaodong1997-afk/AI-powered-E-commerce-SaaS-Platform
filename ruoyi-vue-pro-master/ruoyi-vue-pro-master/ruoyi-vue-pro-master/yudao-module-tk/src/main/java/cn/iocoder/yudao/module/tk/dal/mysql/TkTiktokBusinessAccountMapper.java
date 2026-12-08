@@ -27,6 +27,8 @@ public interface TkTiktokBusinessAccountMapper extends BaseMapperX<TkTiktokBusin
                         .like(TkTiktokBusinessAccountDO::getUsername, reqVO.getKeyword())
                         .or()
                         .like(TkTiktokBusinessAccountDO::getOpenId, reqVO.getKeyword()))
+                // OpenAPI v2 relay partitions use negative tenant IDs, even in the global view.
+                .gt(TkTiktokBusinessAccountDO::getTenantId, 0L)
                 .orderByDesc(TkTiktokBusinessAccountDO::getId));
     }
 

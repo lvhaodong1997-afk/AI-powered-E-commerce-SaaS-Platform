@@ -13,13 +13,13 @@ import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokOneAttachPublishDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokOneCampaignJoinDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokOnePublishDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokTtoTcmAccountDO;
-import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokBusinessAccountMapper;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokOneAttachPublishMapper;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokOneCampaignJoinMapper;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokOnePublishMapper;
 import cn.iocoder.yudao.module.tk.service.generation.TkGenerationTaskService;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokBusinessAccountService;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokBusinessApiClient;
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokBusinessTokenService;
 import cn.iocoder.yudao.module.tk.service.tiktoktcm.TkTiktokTtoTcmAccountService;
@@ -54,7 +54,7 @@ public class TkTiktokOneAttachService {
     private final TkTiktokOneAttachPublishMapper attachMapper;
     private final TkTiktokOneCampaignJoinMapper joinMapper;
     private final TkTiktokOnePublishMapper onePublishMapper;
-    private final TkTiktokBusinessAccountMapper businessAccountMapper;
+    private final TkTiktokBusinessAccountService businessAccounts;
     private final TkTiktokBusinessTokenService businessTokenService;
     private final TkTiktokBusinessApiClient apiClient;
     private final TkTiktokTtoTcmAccountService tcmAccountService;
@@ -71,6 +71,7 @@ public class TkTiktokOneAttachService {
         TkUserScope scope = requireScope();
         return TenantUtils.execute(scope.getTenantId(), () -> {
             TkTiktokOneAttachPublishDO row = requireAttach(scope, id);
+            businessAccounts.getAccount(row.getBusinessAccountId());
             if (StrUtil.isBlank(row.getShareId())) {
                 return toResp(row);
             }
@@ -132,10 +133,7 @@ public class TkTiktokOneAttachService {
     }
 
     private TkTiktokOneAttachPublishRespVO doPublishAndAttach(TkUserScope scope, TkTiktokOneAttachPublishReqVO request) {
-        TkTiktokBusinessAccountDO account = businessAccountMapper.selectById(request.getBusinessAccountId());
-        if (account == null) {
-            throw exception(TK_TIKTOK_BUSINESS_ACCOUNT_NOT_EXISTS);
-        }
+        TkTiktokBusinessAccountDO account = businessAccounts.getAccount(request.getBusinessAccountId());
         dataScope.validateWritable(account.getTenantId(), account.getCompanyId());
         enforceRateLimit(account.getId());
 
@@ -388,10 +386,7 @@ public class TkTiktokOneAttachService {
         }
         TkUserScope scope = requireScope();
         return TenantUtils.execute(scope.getTenantId(), () -> {
-            TkTiktokBusinessAccountDO account = businessAccountMapper.selectById(businessAccountId);
-            if (account == null) {
-                throw exception(TK_TIKTOK_BUSINESS_ACCOUNT_NOT_EXISTS);
-            }
+            TkTiktokBusinessAccountDO account = businessAccounts.getAccount(businessAccountId);
             dataScope.validateWritable(account.getTenantId(), account.getCompanyId());
             return new BusinessCaller(businessTokenService.getValidAccessToken(account.getId()), account.getOpenId());
         });

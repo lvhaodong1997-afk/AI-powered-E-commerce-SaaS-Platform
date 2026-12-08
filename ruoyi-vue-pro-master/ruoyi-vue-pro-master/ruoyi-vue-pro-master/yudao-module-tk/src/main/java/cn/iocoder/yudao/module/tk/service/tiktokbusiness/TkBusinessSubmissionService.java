@@ -290,7 +290,8 @@ public class TkBusinessSubmissionService {
 
     private Owner adminOwner(long accountId) {
         TkTiktokBusinessAccountDO account = accounts.selectById(accountId);
-        if (account == null || account.getCompanyId() == null || account.getTenantId() == null) throw missing();
+        if (account == null || account.getCompanyId() == null || account.getTenantId() == null
+                || account.getTenantId() <= 0) throw missing();
         scope.validateWritable(account.getTenantId(), account.getCompanyId());
         return new Owner("admin:" + account.getTenantId() + ":" + account.getCompanyId(),
                 account.getTenantId(), account.getCompanyId(), accountId);

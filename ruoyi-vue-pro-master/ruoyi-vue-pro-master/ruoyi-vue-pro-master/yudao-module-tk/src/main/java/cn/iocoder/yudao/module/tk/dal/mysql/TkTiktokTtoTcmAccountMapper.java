@@ -17,6 +17,7 @@ public interface TkTiktokTtoTcmAccountMapper extends BaseMapperX<TkTiktokTtoTcmA
     default TkTiktokTtoTcmAccountDO selectFirstAuthorized(Long companyId) {
         return selectOne(new LambdaQueryWrapperX<TkTiktokTtoTcmAccountDO>()
                 .eqIfPresent(TkTiktokTtoTcmAccountDO::getCompanyId, companyId)
+                .gt(TkTiktokTtoTcmAccountDO::getTenantId, 0L)
                 .eq(TkTiktokTtoTcmAccountDO::getAuthStatus, "AUTHORIZED")
                 .eq(TkTiktokTtoTcmAccountDO::getTokenStatus, "VALID")
                 .orderByDesc(TkTiktokTtoTcmAccountDO::getLastAuthTime)
@@ -26,6 +27,7 @@ public interface TkTiktokTtoTcmAccountMapper extends BaseMapperX<TkTiktokTtoTcmA
     default PageResult<TkTiktokTtoTcmAccountDO> selectPage(PageParam param, Long companyId) {
         return selectPage(param, new LambdaQueryWrapperX<TkTiktokTtoTcmAccountDO>()
                 .eqIfPresent(TkTiktokTtoTcmAccountDO::getCompanyId, companyId)
+                .gt(TkTiktokTtoTcmAccountDO::getTenantId, 0L)
                 .orderByDesc(TkTiktokTtoTcmAccountDO::getId));
     }
 }

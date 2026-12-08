@@ -15,6 +15,7 @@ public interface TkTiktokBusinessPublishMapper extends BaseMapperX<TkTiktokBusin
         return selectPage(pageParam, new LambdaQueryWrapperX<TkTiktokBusinessPublishDO>()
                 .eqIfPresent(TkTiktokBusinessPublishDO::getTenantId, scope.isGlobalPlatformView() ? null : scope.getTenantId())
                 .eqIfPresent(TkTiktokBusinessPublishDO::getBusinessAccountId, businessAccountId)
+                .gt(TkTiktokBusinessPublishDO::getTenantId, 0L)
                 .orderByDesc(TkTiktokBusinessPublishDO::getId));
     }
 }

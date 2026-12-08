@@ -39,10 +39,7 @@ public class TkTiktokBusinessAccountServiceImpl implements TkTiktokBusinessAccou
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void unbindAccount(Long id) {
-        TkTiktokBusinessAccountDO account = accountMapper.selectById(id);
-        if (account == null) {
-            throw exception(TK_TIKTOK_BUSINESS_ACCOUNT_NOT_EXISTS);
-        }
+        TkTiktokBusinessAccountDO account = requireSiteAccount(id);
         dataScopeService.validateReadable(account.getTenantId(), account.getCompanyId(), null);
         dataScopeService.validateWritable(account.getTenantId(), account.getCompanyId());
         if (StrUtil.isNotBlank(account.getAccessTokenCipher())) {
@@ -67,11 +64,16 @@ public class TkTiktokBusinessAccountServiceImpl implements TkTiktokBusinessAccou
 
     @Override
     public TkTiktokBusinessAccountDO getAccount(Long id) {
+        TkTiktokBusinessAccountDO account = requireSiteAccount(id);
+        dataScopeService.validateReadable(account.getTenantId(), account.getCompanyId(), null);
+        return account;
+    }
+
+    private TkTiktokBusinessAccountDO requireSiteAccount(Long id) {
         TkTiktokBusinessAccountDO account = accountMapper.selectById(id);
-        if (account == null) {
+        if (account == null || account.getTenantId() == null || account.getTenantId() <= 0) {
             throw exception(TK_TIKTOK_BUSINESS_ACCOUNT_NOT_EXISTS);
         }
-        dataScopeService.validateReadable(account.getTenantId(), account.getCompanyId(), null);
         return account;
     }
 

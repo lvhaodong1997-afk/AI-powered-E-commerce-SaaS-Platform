@@ -59,6 +59,20 @@ class TkBusinessSubmissionServiceTest {
     }
 
     @Test
+    void relayAccountIsNotAvailableToAdminHistory() {
+        TkTiktokBusinessAccountMapper accounts = mock(TkTiktokBusinessAccountMapper.class);
+        TkTiktokBusinessAccountDO relay = TkTiktokBusinessAccountDO.builder().id(12L).companyId(-6L).build();
+        relay.setTenantId(-6L);
+        when(accounts.selectById(12L)).thenReturn(relay);
+        TkBusinessSubmissionService adminService = new TkBusinessSubmissionService(jdbc, null,
+                mock(cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService.class), accounts, null, api,
+                new TkTiktokOneJoinedCampaigns(jdbc));
+
+        assertEquals(404, assertThrows(TkOpenApiException.class, () -> adminService.listAdmin(12L)).getHttpStatus());
+        verifyNoInteractions(api);
+    }
+
+    @Test
     void persistedBeforeUpstreamTimeoutThenReplaysWithoutResubmitting() throws Exception {
         when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(new ObjectMapper().readTree("{\"code\":0}"));
         when(api.publishBrandedVideo(anyString(), anyMap())).thenAnswer(call -> {

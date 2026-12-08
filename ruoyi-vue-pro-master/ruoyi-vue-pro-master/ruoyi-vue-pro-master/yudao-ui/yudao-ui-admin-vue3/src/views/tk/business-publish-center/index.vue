@@ -8,7 +8,7 @@
         </div>
         <div class="head-actions">
           <el-select v-model="accountId" filterable clearable placeholder="选择商务账号" class="account-select" @change="onAccountChange">
-            <el-option v-for="item in accounts" :key="item.id" :label="accountLabel(item)" :value="item.id" />
+            <el-option v-for="item in selectableAccounts" :key="item.id" :label="accountLabel(item)" :value="item.id" />
           </el-select>
           <el-button type="primary" @click="startAuthorize" v-hasPermi="['tk:tiktok-account:authorize']">商务发布授权</el-button>
           <el-button @click="loadAccounts"><Icon icon="ep:refresh" class="mr-4px" />刷新账号</el-button>
@@ -1023,13 +1023,15 @@ function officialStrings(payload: any): string[] {
   return []
 }
 
+const selectableAccounts = computed(() => accounts.value.filter((item) => item.authStatus === 'AUTHORIZED'))
+
 async function loadAccounts() {
   accountLoading.value = true
   try {
     const data = await TkTiktokBusinessAccountApi.getPage({ pageNo: 1, pageSize: 100 })
     accounts.value = data.list || []
-    if (!accountId.value && accounts.value.length) {
-      accountId.value = accounts.value[0].id
+    if (accountId.value && !selectableAccounts.value.some((item) => item.id === accountId.value)) {
+      accountId.value = undefined
       onAccountChange()
     }
   } finally {
@@ -1044,6 +1046,7 @@ function onAccountChange() {
   tokenInfo.value = undefined
   videos.value = []
   comments.value = []
+  publishRecords.value = []
   if (accountId.value) {
     loadProfile(accountId.value)
     loadPublishRecords()
@@ -1051,7 +1054,8 @@ function onAccountChange() {
 }
 
 async function loadProfile(id: number) {
-  profile.value = await TkBusinessPublishCenterApi.getProfile(id)
+  const data = await TkBusinessPublishCenterApi.getProfile(id)
+  if (accountId.value === id) profile.value = data
 }
 
 async function loadInsights() {
@@ -1257,18 +1261,19 @@ async function submitPublish() {
 }
 
 async function loadPublishRecords() {
-  if (!accountId.value) {
+  const selected = accountId.value
+  if (!selected) {
     publishRecords.value = []
     return
   }
   recordLoading.value = true
   try {
     const data = await TkBusinessPublishCenterApi.getPublishPage({
-      businessAccountId: accountId.value,
+      businessAccountId: selected,
       pageNo: 1,
       pageSize: 20
     })
-    publishRecords.value = data.list || []
+    if (accountId.value === selected) publishRecords.value = data.list || []
   } finally {
     recordLoading.value = false
   }
