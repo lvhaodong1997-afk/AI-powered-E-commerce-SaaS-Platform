@@ -18,6 +18,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -277,6 +278,12 @@ public class TkTiktokBusinessApiClient {
         body.put("access_token", accessToken);
         body.put("app_id", getClientId());
         return postJson(TOKEN_INFO_URL, null, body);
+    }
+
+    public JsonNode getTcmAnchor(String accessToken, String ttoTcmAccountId, String anchorId) {
+        return getJson("https://business-api.tiktok.com/open_api/v1.3/tto/tcm/anchor/get/"
+                + "?tto_tcm_account_id=" + encode(ttoTcmAccountId)
+                + "&anchor_ids=" + encode(JsonUtils.toJsonString(Collections.singletonList(anchorId))), accessToken);
     }
 
     public JsonNode joinCreatorCampaign(String accessToken, Map<String, Object> body) {

@@ -40,6 +40,8 @@ class TkBusinessSubmissionServiceTest {
                 + " kind VARCHAR(24), state VARCHAR(24), share_id VARCHAR(256), join_status VARCHAR(24),"
                 + " publish_status VARCHAR(48), post_ids VARCHAR(2000), error_message VARCHAR(256), last_poll TIMESTAMP,"
                 + " post_id_poll_attempts INT NOT NULL DEFAULT 0,"
+                + " tto_campaign_id VARCHAR(32), tto_invite_hash VARCHAR(64), tto_association_status VARCHAR(24),"
+                + " tto_anchor_status VARCHAR(24), tto_verified_at TIMESTAMP,"
                 + " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (owner_key,request_key))");
         jdbc.execute("CREATE TABLE tk_tiktok_one_campaign_join (id BIGINT AUTO_INCREMENT PRIMARY KEY,"
                 + " tenant_id BIGINT, company_id BIGINT, business_account_id BIGINT, open_id VARCHAR_IGNORECASE(128),"

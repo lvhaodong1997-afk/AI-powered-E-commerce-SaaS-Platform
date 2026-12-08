@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.tk.service.tiktoktcm;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.tk.service.config.TkApiKeyConfigService;
 import org.springframework.stereotype.Component;
 
@@ -63,6 +64,15 @@ public class TkTiktokTtoTcmTokenCipher {
         } catch (Exception ex) {
             throw new IllegalStateException("TikTok 品牌 TCM Token 解密失败", ex);
         }
+    }
+
+    public String decryptForVerification(String value) {
+        if (StrUtil.isNotBlank(configService.getValue(PROVIDER, "token-secret"))) {
+            return decrypt(value);
+        }
+        // Some deployments store the common TCM cipher key in the platform tenant.
+        // Only the key lookup runs there; the caller has already scoped the account row.
+        return TenantUtils.execute(1L, () -> decrypt(value));
     }
 
     private String requireSecret() {

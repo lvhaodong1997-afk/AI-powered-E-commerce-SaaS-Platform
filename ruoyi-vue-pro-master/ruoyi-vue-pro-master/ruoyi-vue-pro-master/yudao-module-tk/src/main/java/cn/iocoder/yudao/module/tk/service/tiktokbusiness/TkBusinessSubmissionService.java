@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiIds;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -110,9 +111,16 @@ public class TkBusinessSubmissionService {
         }
         String id = TkOpenApiIds.next("biztask");
         try {
-            jdbc.update("INSERT INTO tk_business_submission (id,owner_key,request_key,request_hash,tenant_id,company_id,account_id,kind,state)"
-                            + " VALUES (?,?,?,?,?,?,?,?,'IN_FLIGHT')",
-                    id, owner.key, key, hash, owner.tenant, owner.company, owner.account, kind);
+            if (ATTACH.equals(kind) && owner.key.startsWith("admin:")) {
+                jdbc.update("INSERT INTO tk_business_submission (id,owner_key,request_key,request_hash,tenant_id,company_id,account_id,kind,state,tto_invite_hash)"
+                                + " VALUES (?,?,?,?,?,?,?,?,'IN_FLIGHT',?)",
+                        id, owner.key, key, hash, owner.tenant, owner.company, owner.account, kind,
+                        cn.hutool.crypto.digest.DigestUtil.sha256Hex(invite));
+            } else {
+                jdbc.update("INSERT INTO tk_business_submission (id,owner_key,request_key,request_hash,tenant_id,company_id,account_id,kind,state)"
+                                + " VALUES (?,?,?,?,?,?,?,?,'IN_FLIGHT')",
+                        id, owner.key, key, hash, owner.tenant, owner.company, owner.account, kind);
+            }
         } catch (DuplicateKeyException ex) {
             Entry winner = byKey(owner, key);
             if (winner == null) throw ex;
@@ -318,7 +326,9 @@ public class TkBusinessSubmissionService {
             rs.getString("kind"), rs.getString("state"), rs.getString("share_id"), rs.getString("join_status"),
             rs.getString("publish_status"), rs.getString("post_ids"), rs.getString("error_message"),
             rs.getTimestamp("created_at").toLocalDateTime(), rs.getObject("poll_clock", LocalDateTime.class),
-            rs.getInt("post_id_poll_attempts"));
+            rs.getInt("post_id_poll_attempts"), rs.getString("tto_association_status"),
+            rs.getString("tto_anchor_status"), rs.getObject("tto_verified_at", LocalDateTime.class),
+            rs.getString("tto_campaign_id"), rs.getString("tto_invite_hash") != null);
 
     private static String providerError(JsonNode response) {
         String code = response == null ? "" : response.path("code").asText("");
@@ -362,12 +372,23 @@ public class TkBusinessSubmissionService {
         final String kind, state, share, join, publish, posts, error;
         final LocalDateTime createdAt, pollClock;
         final int postIdPollAttempts;
+        final String association, anchor;
+        final LocalDateTime verifiedAt;
+        final String campaignId;
+        final boolean hasInviteHash;
 
         Task toTask() {
             String visible = "IN_FLIGHT".equals(state) && createdAt.isBefore(LocalDateTime.now().minusMinutes(5)) ? "UNKNOWN" : state;
             boolean withProject = ATTACH.equals(kind) || LINK.equals(kind);
-            return new Task(id, visible, join, publish, withProject ? "NOT_VERIFIED" : null,
-                    withProject ? "NOT_VERIFIED" : null, posts, error, createdAt);
+            boolean admin = owner.startsWith("admin:");
+            String projectStatus = "NOT_VERIFIED";
+            if (admin && ATTACH.equals(kind) && COMPLETE.equals(state)) {
+                projectStatus = association != null ? association : hasInviteHash || campaignId != null ? "PENDING" : "TARGET_UNKNOWN";
+            }
+            return new Task(id, visible, join, publish,
+                    withProject ? projectStatus : null,
+                    withProject ? "NOT_VERIFIED" : null, posts, error, createdAt,
+                    admin ? anchor : null, admin ? verifiedAt : null, admin ? campaignId : null);
         }
     }
 
@@ -375,6 +396,9 @@ public class TkBusinessSubmissionService {
     public static class Task {
         String id, state, joinStatus, publishStatus, associationStatus, watchNowStatus, postIds, error;
         LocalDateTime createdAt;
+        @JsonInclude(JsonInclude.Include.NON_NULL) String anchorStatus;
+        @JsonInclude(JsonInclude.Include.NON_NULL) LocalDateTime verifiedAt;
+        @JsonInclude(JsonInclude.Include.NON_NULL) String campaignId;
     }
 
     @Data

@@ -440,11 +440,19 @@
             </el-form-item>
           </el-form>
           <el-table :data="ttoHistory" v-loading="ttoHistoryLoading" empty-text="暂无发布并挂载记录">
-            <el-table-column prop="createdAt" label="提交时间" min-width="160" />
+            <el-table-column label="提交时间" min-width="170"><template #default="{ row }">{{ formatTimestamp(row.createdAt) }}</template></el-table-column>
             <el-table-column label="达人加入" min-width="100"><template #default="{ row }">{{ ttoStateLabel(row.joinStatus) }}</template></el-table-column>
             <el-table-column label="发布状态" min-width="120"><template #default="{ row }">{{ ttoStateLabel(row.publishStatus || row.state) }}</template></el-table-column>
-            <el-table-column label="项目关联" min-width="100"><template #default="{ row }">{{ ttoStateLabel(row.associationStatus) }}</template></el-table-column>
-            <el-table-column label="Watch Now" min-width="105"><template #default="{ row }">{{ ttoStateLabel(row.watchNowStatus) }}</template></el-table-column>
+            <el-table-column label="项目关联" min-width="140"><template #default="{ row }">
+              <el-tooltip :disabled="!row.campaignId && !row.verifiedAt" :content="[row.campaignId, row.verifiedAt ? formatTimestamp(row.verifiedAt) : ''].filter(Boolean).join(' · ')">
+                <span>{{ ttoStateLabel(row.associationStatus) }}</span>
+              </el-tooltip>
+            </template></el-table-column>
+            <el-table-column label="网页锚点" min-width="130"><template #default="{ row }">
+              <el-tooltip :disabled="row.anchorStatus !== 'APPROVED'" content="已通过 TikTok 审核，尚未验证观众端是否展示">
+                <span>{{ ttoStateLabel((row.anchorStatus === 'UNKNOWN' ? 'UNKNOWN_ANCHOR' : row.anchorStatus) || (row.state === 'PUBLISH_COMPLETE' ? 'UNKNOWN_ANCHOR' : undefined)) }}</span>
+              </el-tooltip>
+            </template></el-table-column>
             <el-table-column prop="postIds" label="作品 ID" min-width="150" show-overflow-tooltip />
             <el-table-column prop="error" label="异常" min-width="150" show-overflow-tooltip />
             <el-table-column label="操作" width="96"><template #default="{ row }"><el-button link type="primary" :loading="ttoRefreshing === row.id" :disabled="!['IN_FLIGHT', 'PROCESSING'].includes(row.state)" @click="refreshTtoPublish(row.id)"><Icon icon="ep:refresh" />刷新</el-button></template></el-table-column>
@@ -1471,7 +1479,12 @@ async function linkVideo() {
 function ttoStateLabel(state?: string) {
   const labels: Record<string, string> = { IN_FLIGHT: '提交中', PROCESSING: '处理中', PUBLISH_COMPLETE: '已发布',
     FAILED: '失败', JOIN_FAILED: '加入失败', JOINED: '已加入', UNKNOWN: '结果待核对',
-    NOT_VERIFIED: '未验证', CONFIRMED: '已确认', SUBMITTED: '已受理', PROCESSING_DOWNLOAD: '下载中' }
+    NOT_VERIFIED: '待核验', CONFIRMED: '已确认', SUBMITTED: '已受理', PROCESSING_DOWNLOAD: '下载中',
+    PENDING: '待自动核验', ASSOCIATED: '已关联', NOT_FOUND: '暂未查到关联', TARGET_UNKNOWN: '历史项目未知',
+    AUTH_REQUIRED: '缺少品牌授权', QUERY_UNAVAILABLE: '官方查询暂不可用', AMBIGUOUS: '项目匹配不唯一',
+    SCAN_LIMIT: '未核验：查询范围受限', UNKNOWN_ANCHOR: '配置未知', NOT_CONFIGURED: '未配置', CONFIGURED: '已配置',
+    DRAFT: '草稿', CREATED: '待送审', IN_REVIEW: '审核中', APPROVED: '审核通过',
+    REJECTED_BY_AUDIT: '审核未通过', STATUS_UNAVAILABLE: '审核状态暂不可用' }
   return state ? labels[state] || state : '-'
 }
 
@@ -1490,11 +1503,13 @@ async function uploadTtoVideo(option: { file: File }) {
   }
 }
 
-async function loadTtoHistory() {
+async function loadTtoHistory(background = false) {
   const requestId = ++ttoHistoryRequest
   const selected = accountId.value
-  ttoHistory.value = []
-  ttoHistoryLoading.value = Boolean(selected)
+  if (!background) {
+    ttoHistory.value = []
+    ttoHistoryLoading.value = Boolean(selected)
+  }
   if (!selected) return
   try {
     const rows = await TkBusinessPublishCenterApi.listTtoPublishes(selected)
@@ -1561,7 +1576,13 @@ onMounted(() => {
   loadReadyVideos()
 })
 
+const ttoHistoryTimer = window.setInterval(() => {
+  if (activeTab.value === 'tto' && accountId.value && !ttoHistoryLoading.value && !ttoRefreshing.value
+      && document.visibilityState === 'visible') void loadTtoHistory(true).catch(() => {})
+}, 30000)
+
 onUnmounted(() => {
+  window.clearInterval(ttoHistoryTimer)
   window.removeEventListener('message', onAuthMessage)
 })
 </script>

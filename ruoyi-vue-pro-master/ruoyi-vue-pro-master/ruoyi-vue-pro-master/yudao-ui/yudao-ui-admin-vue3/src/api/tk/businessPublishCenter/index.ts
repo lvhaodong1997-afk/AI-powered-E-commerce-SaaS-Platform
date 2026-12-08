@@ -67,6 +67,9 @@ export interface TkBusinessAttachTask {
   publishStatus?: string
   associationStatus?: string
   watchNowStatus?: string
+  anchorStatus?: string
+  campaignId?: string
+  verifiedAt?: string | number
   postIds?: string
   error?: string
   createdAt?: string

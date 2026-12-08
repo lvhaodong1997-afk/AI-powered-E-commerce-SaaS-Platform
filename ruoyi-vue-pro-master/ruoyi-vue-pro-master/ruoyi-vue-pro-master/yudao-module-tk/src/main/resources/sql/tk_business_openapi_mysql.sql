@@ -15,6 +15,13 @@ CREATE TABLE IF NOT EXISTS tk_business_submission (
     error_message VARCHAR(256) NULL,
     last_poll DATETIME NULL,
     post_id_poll_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    tto_invite_hash CHAR(64) NULL,
+    tto_campaign_id VARCHAR(32) NULL,
+    tto_association_status VARCHAR(24) NULL,
+    tto_anchor_status VARCHAR(24) NULL,
+    tto_verified_at DATETIME NULL,
+    tto_verify_due DATETIME NULL,
+    tto_verify_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uk_business_submission_request (owner_key, request_key),
     KEY idx_business_submission_account (tenant_id, company_id, account_id, created_at)

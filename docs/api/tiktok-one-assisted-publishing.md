@@ -46,3 +46,11 @@ automatic anchor verification, or attaching anchors to old posts.
 ## 发布并挂载（本功能分支，不得直接上生产）
 
 工作台「发布并挂载」走独立的 Business Organic 路径：`/tto/creator/campaign/join/` 之后 `POST /business/video/publish/`，并轮询 `/business/publish/status/`。它与普通 Content Posting / inbox 发布分开。官方邀请链接应先通过 `GET /tk/tiktok-one/campaigns` 从 `/tto/tcm/campaign/` 拉取。工作台已提供「发布并挂载」。商务应用仍在审核中、凭证尚未填写时，点击可能失败。成功标准仍是普通观众能点击 Watch Now，API “already associated” 不足以为成功。
+
+## 商务发布中心自动核验
+
+发布记录拿到作品 ID 后，后台在同租户、同公司的品牌 TCM 授权下只读查询 `/tto/tcm/campaign/`，通过官方邀请链接摘要或已知项目 ID 定位目标，只有官方 `video_ids` 包含该作品 ID 才显示「已关联」。未找到、授权不可用和查询受限均不是「未关联」的证明。历史记录没有可确认的目标时显示「历史项目未知」。
+
+项目明确返回空 `anchor_id` 时显示「未配置」；省略该字段时显示「配置未知」。有锚点 ID 时通过 `/tto/tcm/anchor/get/` 查询审批状态，不据此宣称观众能看见或点击锚点。任务限量重试，不重新发布或修改 TikTok 项目。
+
+升级现有数据库时，在启动新版本前执行 `tk_business_tto_verification_upgrade_mysql.sql`。此核验仅作用于管理端商务发布中心，不改变第三方发布 OpenAPI 契约。
