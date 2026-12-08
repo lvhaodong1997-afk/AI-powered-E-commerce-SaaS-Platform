@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.qrcode.QRCodeWriter;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
@@ -15,10 +16,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 
 import javax.imageio.ImageIO;
+import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokOneSavedInvites.JoinState;
@@ -90,6 +94,50 @@ class TkTiktokOneSavedInvitesTest {
         ImageIO.write(poster, "JPEG", bytes);
         List<String> decoded = TkTiktokOneSavedInvites.decode(new MockMultipartFile("file", "poster.jpg", "image/jpeg", bytes.toByteArray()));
         assertEquals(java.util.Set.of(LINK, second), new java.util.HashSet<>(decoded));
+    }
+
+    @Test
+    void readsSmallLowContrastQrOnDarkJpegPoster() throws Exception {
+        String link = "https://www.tiktok.com/t/Example/";
+        BufferedImage code = MatrixToImageWriter.toBufferedImage(new QRCodeWriter().encode(link + "#linkSource=QRCode",
+                BarcodeFormat.QR_CODE, 37, 37, Map.of(EncodeHintType.MARGIN, 0, EncodeHintType.QR_VERSION, 5)));
+        BufferedImage poster = new BufferedImage(450, 850, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = poster.createGraphics();
+        try {
+            graphics.setColor(new Color(20, 38, 41));
+            graphics.fillRect(0, 0, 450, 850);
+            graphics.setColor(Color.WHITE);
+            graphics.fillRoundRect(331, 661, 87, 87, 12, 12);
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(code, 335, 665, 79, 79, null);
+        } finally {
+            graphics.dispose();
+        }
+        for (int y = 665; y < 744; y++) {
+            for (int x = 335; x < 414; x++) {
+                int level = 60 + (poster.getRGB(x, y) & 255) * 195 / 255;
+                poster.setRGB(x, y, level * 0x010101);
+            }
+        }
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ImageIO.write(poster, "JPEG", bytes);
+        assertEquals(List.of(link), invites.decodePoster(
+                new MockMultipartFile("file", "poster.jpg", "image/jpeg", bytes.toByteArray())));
+    }
+
+    @Test
+    void distinguishesUnreadableQrFromUnsupportedLinks() throws Exception {
+        ByteArrayOutputStream blank = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(300, 300, BufferedImage.TYPE_INT_RGB), "PNG", blank);
+        assertEquals("图片中未识别到二维码", assertThrows(TkOpenApiException.class, () -> invites.decodePoster(
+                new MockMultipartFile("file", "blank.png", "image/png", blank.toByteArray()))).getMessage());
+
+        ByteArrayOutputStream other = new ByteArrayOutputStream();
+        MatrixToImageWriter.writeToStream(new QRCodeWriter().encode("https://example.org/", BarcodeFormat.QR_CODE,
+                300, 300), "PNG", other);
+        assertEquals("已识别到二维码，但不是支持的 TikTok 官方邀请链接", assertThrows(TkOpenApiException.class,
+                () -> invites.decodePoster(new MockMultipartFile("file", "other.png", "image/png", other.toByteArray())))
+                .getMessage());
     }
 
     @Test

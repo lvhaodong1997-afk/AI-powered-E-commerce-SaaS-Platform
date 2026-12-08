@@ -7,11 +7,13 @@ import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneAttachRules;
 import cn.iocoder.yudao.module.tk.service.tiktokone.TkTiktokOneInviteLinkRules;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.google.zxing.Binarizer;
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.DecodeHintType;
 import com.google.zxing.NotFoundException;
 import com.google.zxing.Result;
 import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
+import com.google.zxing.common.GlobalHistogramBinarizer;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.multi.qrcode.QRCodeMultiReader;
 import lombok.Data;
@@ -183,7 +185,7 @@ public class TkTiktokOneSavedInvites {
         } catch (IllegalArgumentException ex) {
             throw invalid(ex.getMessage());
         }
-        throw invalid("图片中未识别到 TikTok 官方邀请二维码");
+        throw invalid("图片中未识别到二维码");
     }
 
     private static String remark(String value) {
@@ -228,25 +230,40 @@ public class TkTiktokOneSavedInvites {
                     if ((long) reader.getWidth(0) * reader.getHeight(0) > 16_000_000) {
                         throw new IllegalArgumentException("图片分辨率不能超过 1600 万像素");
                     }
-                    BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(reader.read(0))));
-                    for (Result result : new QRCodeMultiReader().decodeMultiple(bitmap,
-                            Collections.singletonMap(DecodeHintType.TRY_HARDER, Boolean.TRUE))) {
-                        try {
-                            links.add(clean(result.getText()));
-                        } catch (IllegalArgumentException ignored) {
-                            // Ignore QR content that is not an official HTTPS link.
-                        }
+                    BufferedImageLuminanceSource luminance = new BufferedImageLuminanceSource(reader.read(0));
+                    boolean foundQr = collectLinks(new HybridBinarizer(luminance), links);
+                    if (links.isEmpty()) {
+                        // Local thresholds can lose small QR finder patterns on dark posters.
+                        foundQr |= collectLinks(new GlobalHistogramBinarizer(luminance), links);
+                    }
+                    if (foundQr && links.isEmpty()) {
+                        throw new IllegalArgumentException("已识别到二维码，但不是支持的 TikTok 官方邀请链接");
                     }
                 } finally {
                     reader.dispose();
                 }
             }
-        } catch (NotFoundException ex) {
-            return Collections.emptyList();
         } catch (IOException ex) {
             throw new IllegalArgumentException("图片无效或无法读取");
         }
         return new ArrayList<>(links);
+    }
+
+    private static boolean collectLinks(Binarizer binarizer, Set<String> links) {
+        try {
+            Result[] results = new QRCodeMultiReader().decodeMultiple(new BinaryBitmap(binarizer),
+                    Collections.singletonMap(DecodeHintType.TRY_HARDER, Boolean.TRUE));
+            for (Result result : results) {
+                try {
+                    links.add(clean(result.getText()));
+                } catch (IllegalArgumentException ignored) {
+                    // Ignore QR content that is not an official HTTPS link.
+                }
+            }
+            return results.length > 0;
+        } catch (NotFoundException ignored) {
+            return false;
+        }
     }
 
     public enum JoinState { JOINED_CONFIRMED, NEEDS_JOIN, JOIN_FAILED, UNKNOWN }
