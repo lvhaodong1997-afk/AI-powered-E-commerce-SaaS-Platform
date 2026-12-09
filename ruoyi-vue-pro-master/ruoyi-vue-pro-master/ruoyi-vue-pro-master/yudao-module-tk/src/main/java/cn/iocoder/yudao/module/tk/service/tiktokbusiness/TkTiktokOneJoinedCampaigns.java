@@ -99,7 +99,7 @@ class TkTiktokOneJoinedCampaigns {
     void recordSuccess(TkTiktokBusinessAccountDO account, String invite, JsonNode response) {
         if (!canStore(account, invite) || !confirmed(response)) return;
         try {
-            if (contains(account, invite)) return;
+            if (detail(account, invite).getSource() == JoinSource.OFFICIAL) return;
             record(account, invite, JoinState.JOINED_CONFIRMED, response);
         } catch (DataAccessException ex) {
             log.warn("[recordSuccess][could not persist TikTok One join for account({}), errorType({})]",

@@ -241,6 +241,7 @@ class TkTiktokOneSavedInvitesTest {
         TkTiktokBusinessAccountDO account = TkTiktokBusinessAccountDO.builder().id(4L).companyId(2L).openId("open").build();
         account.setTenantId(1L);
         when(accounts.getAuthorizedAccount(4L)).thenReturn(account);
+        jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,official_invite_link,join_status,creator) VALUES (1,2,4,'open',?,'JOINED_CONFIRMED','manual:user-reported-joined')", LINK);
         joins.recordSuccess(account, LINK, new ObjectMapper().readTree("{\"code\":0,\"data\":{}}"));
 
         TkTiktokOneSavedInvites.JoinVerification result = invites.verifyJoin(4L, id);

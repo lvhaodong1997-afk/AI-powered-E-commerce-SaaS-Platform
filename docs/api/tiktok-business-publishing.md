@@ -16,6 +16,14 @@
 4. `ORGANIC` 成功返回 `connectionId`，直接用于该客户端名下的视频、图文及其他商务接口；`BRAND_TCM` 成功返回 `brandConnectionId`，通过查询参数传给 `GET /connections/{id}/tto/campaigns`（必传）或 `tto/prerequisites`（可选）。无需 TK 人工绑号。即映需自行校验当前用户能操作的会话和连接，不应把整个 API 客户端的账号列表直接暴露给所有用户。
 5. 下方 v1 表中的路径、权限及请求体，v2 仍可按相同方式使用，但不传 `workspaceId`。历史 v1 任务按旧路径查询，不会自动迁移或重新发布。v2 使用外部素材的 `mediaId`；依赖 TK 内部成片分配的能力不作为即映接入前置条件。旧签名直传仍限制单文件 8 MiB，商务 v2 视频分片支持 500 MB。
 
+### v2 TikTok One 加入状态
+
+`POST /admin-api/tk/open/v2/tiktok-business/connections/{id}/tto/join-status` 使用 `tiktok-business.tto.read` HMAC 权限。`id` 是该客户端已授权的达人 `connectionId`。按实际 JSON 字节签名，请求体仅传 `{"officialInviteLink":"https://www.tiktok.com/t/example/"}`，不传工作区、租户、品牌连接或幂等键。
+
+`data.state` 为 `JOINED_CONFIRMED`（ClipForge 已有该账号和邀请的确认记录，可能为人工记录）、`NEEDS_JOIN`（无记录，不代表手机端未加入）、`JOIN_FAILED`（已记录的加入失败）或 `UNKNOWN`（尚不能确认）。`data.ongoingCollabs` 表示已记录 TikTok 返回已有合作，但不能证明加入的是当前活动。
+
+这是只读查询，虽使用 POST 也不会调用 TikTok 加入接口或自动发布。手机端已加入但 ClipForge 没有记录时，不要根据 `NEEDS_JOIN` 自动重试加入。
+
 ### v2 商务视频分片上传
 
 单个 MP4 最大 **500,000,000 字节**。每片 **64 MiB（67,108,864 字节）**，末片按文件剩余字节数发送。满 500 MB 一共 8 片，末片 30,237,952 字节。原视频、图文和评论图片直传接口的大小限制不变。以下接口均使用 `tiktok-business.publish` HMAC，不传工作区或租户；路径基址为 `/admin-api/tk/open/v2/tiktok-business`。

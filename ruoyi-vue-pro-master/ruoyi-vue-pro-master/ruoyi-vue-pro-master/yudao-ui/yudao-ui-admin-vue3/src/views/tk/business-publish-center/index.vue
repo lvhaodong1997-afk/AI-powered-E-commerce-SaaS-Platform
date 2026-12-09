@@ -427,7 +427,7 @@
                     <Icon icon="ep:refresh" />
                   </el-button>
                 </el-tooltip>
-                <el-button :loading="ttoVerifying"
+                <el-button v-if="checkPermi(['tk:video-publish-center:query'])" :loading="ttoVerifying"
                   :disabled="!accountId || !ttoInviteId || ttoJoinLoading || ttoJoining"
                   @click="verifyTtoJoin" v-hasPermi="['tk:business-publish-center:query']">核验加入状态</el-button>
                 <el-button type="primary" :loading="ttoJoining"
@@ -580,6 +580,7 @@ import {
   type TkTtoJoinState
 } from '@/api/tk/businessPublishCenter'
 import { Qrcode } from '@/components/Qrcode'
+import { checkPermi } from '@/utils/permission'
 import TiktokProjectEntry from './components/TiktokProjectEntry.vue'
 import { putTtoPart, TTO_MAX_BYTES, uploadTtoParts } from './ttoOssUpload.mjs'
 

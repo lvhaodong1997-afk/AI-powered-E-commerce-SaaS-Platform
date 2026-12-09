@@ -381,7 +381,7 @@ public class TkTiktokBusinessCenterController {
 
     @GetMapping("/tto/invites/{id}/join-verification")
     @Operation(summary = "只读核验 TikTok One 达人加入状态")
-    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:query')")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:query') and @ss.hasPermission('tk:video-publish-center:query')")
     @RateLimiter(time = 60, count = 3, keyResolver = ExpressionRateLimiterKeyResolver.class,
             keyArg = "'tk:tto:join-verification:' + T(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils).getLoginUserId()")
     @ApiAccessLog(enable = false)

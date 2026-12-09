@@ -106,7 +106,7 @@ Admin APIs: `POST /tk/tiktok-one/attach/publish`, `GET /tk/tiktok-one/attach/{id
 ### Read-only join verification
 
 `GET /admin-api/tk/tiktok-business-center/tto/invites/{id}/join-verification?businessAccountId={accountId}`
-requires an authenticated management-console session and `tk:business-publish-center:query`. It is not part of the signed third-party OpenAPI. The saved invitation is scoped to the current user, company and tenant. The creator account must be authorized in that company and tenant. The endpoint permits three requests per logged-in user per minute.
+requires an authenticated management-console session, `tk:business-publish-center:query`, and the existing campaign-read permission `tk:video-publish-center:query`. It is distinct from the [signed third-party join-status endpoint](tiktok-business-publishing.md#v2-tiktok-one-加入状态). The saved invitation is scoped to the current user, company and tenant. The creator account must be authorized in that company and tenant. The endpoint permits three requests per logged-in user per minute.
 
 The `CommonResult` envelope returns `data.detail` (the `join-detail` schema) and `data.outcome` (the lookup result). Both endpoints add optional `source` and `confirmedAt` fields to confirmed joins. `source` is `OFFICIAL` (stored official join receipt), `MANUAL` (user-reported participation recorded by an operator), or `LEGACY` (historical confirmation without provenance). `confirmedAt` is local server time in `yyyy-MM-dd'T'HH:mm:ss` format.
 
