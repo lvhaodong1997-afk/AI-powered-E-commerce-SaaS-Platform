@@ -72,6 +72,7 @@ class TkBusinessOpenApiRoutingTest {
                 new TkOpenTiktokBusinessOperationsController(mock(TkBusinessOpenOperations.class))).build();
         String root = "/admin-api/tk/open/v1/tiktok-business/connections/bizconn_0123456789abcdef0123456789abcdef/";
         for (TkBusinessOpenOperation op : TkBusinessOpenOperation.values()) {
+            if (op == TkBusinessOpenOperation.JOIN_STATUS) continue;
             String path = root + op.path;
             MockHttpServletRequestBuilder req;
             if (op == TkBusinessOpenOperation.COMMENT_IMAGE) {
@@ -98,5 +99,26 @@ class TkBusinessOpenApiRoutingTest {
                 TkOpenApiContext.clear();
             }
         }
+    }
+
+    @Test
+    void joinStatusIsASignedReadOnlyRelayOperation() throws Exception {
+        String path = "/admin-api/tk/open/v2/tiktok-business/connections/bizconn_0123456789abcdef0123456789abcdef/tto/join-status";
+        TkOpenApiAuthenticationFilter filter = new TkOpenApiAuthenticationFilter(null, null, 8388608);
+        assertFalse(filter.shouldNotFilter(new MockHttpServletRequest("POST", path)));
+        assertEquals("tiktok-business.tto.read", ReflectionTestUtils.invokeMethod(filter, "requiredPermission", path));
+        TkBusinessOpenOperations service = mock(TkBusinessOpenOperations.class);
+        org.springframework.test.web.servlet.MockMvc mvc = MockMvcBuilders.standaloneSetup(
+                new TkOpenTiktokBusinessOperationsController(service)).build();
+        String invite = "https://www.tiktok.com/t/example/";
+        TkOpenApiContext.set(new TkOpenApiPrincipal("client", "test", "*"), "test", true);
+        try {
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"officialInviteLink\":\"" + invite + "\"}")).andExpect(status().isOk());
+        } finally {
+            TkOpenApiContext.clear();
+        }
+        org.mockito.Mockito.verify(service).read(null, "bizconn_0123456789abcdef0123456789abcdef",
+                TkBusinessOpenOperation.JOIN_STATUS, java.util.Collections.singletonMap("officialInviteLink", invite));
     }
 }

@@ -44,6 +44,9 @@ public class TkBusinessOpenOperations {
         Connection c = authorize(workspace, connectionId, operation);
         TkTiktokBusinessAccountDO account = submissions.account(c.owner());
         switch (operation) {
+            case JOIN_STATUS:
+                if (!c.scope.relay()) throw missing();
+                return center.relayJoinStatus(account, officialInvite(input.get("officialInviteLink")));
             case TOKEN_INFO:
                 Map<String, Object> info = new LinkedHashMap<>();
                 info.put("scopes", account.getScopes());
@@ -180,7 +183,7 @@ public class TkBusinessOpenOperations {
                 break;
             case JOIN:
                 String invite = officialInvite(input.get("officialInviteLink"));
-                action = () -> data(center.joinCampaign(ctx, invite));
+                action = () -> data(c.scope.relay() ? center.joinRelayCampaign(ctx, invite) : center.joinCampaign(ctx, invite));
                 break;
             case CONFIRM:
                 Map<String, Object> confirm = new LinkedHashMap<>();

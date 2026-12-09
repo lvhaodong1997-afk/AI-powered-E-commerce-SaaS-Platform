@@ -698,6 +698,25 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         return requireOfficialOk(requestCampaignJoin(ctx, inviteLink));
     }
 
+    Map<String, Object> relayJoinStatus(TkTiktokBusinessAccountDO account, String inviteLink) {
+        TkTiktokOneSavedInvites.JoinDetail detail = joinedCampaigns.detail(account, TkTiktokOneSavedInvites.clean(inviteLink));
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("state", detail.getState().name());
+        status.put("ongoingCollabs", detail.isOngoingCollabs());
+        return status;
+    }
+
+    Map<String, Object> joinRelayCampaign(AccountContext ctx, String inviteLink) {
+        String cleaned = TkTiktokOneSavedInvites.clean(inviteLink);
+        JsonNode result = null;
+        try {
+            result = requestCampaignJoin(ctx, inviteLink);
+            return requireOfficialOk(result);
+        } finally {
+            joinedCampaigns.recordRelayOutcome(ctx.account, cleaned, result);
+        }
+    }
+
     private JsonNode requestCampaignJoin(AccountContext ctx, String inviteLink) {
         if (StrUtil.isBlank(inviteLink)) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, "加入活动需要官方 tto_invite_link");

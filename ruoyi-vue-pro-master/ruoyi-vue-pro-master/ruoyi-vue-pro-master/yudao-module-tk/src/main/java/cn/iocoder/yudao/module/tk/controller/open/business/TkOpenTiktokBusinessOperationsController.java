@@ -61,8 +61,20 @@ public class TkOpenTiktokBusinessOperationsController {
         String group = path.get("group");
         TkBusinessOpenOperation operation = TkBusinessOpenOperation.find((group == null ? "" : group + "/") + path.get("action"));
         if (operation == null || operation.write != write || operation == TkBusinessOpenOperation.COMMENT_IMAGE
-                || operation == TkBusinessOpenOperation.LINK_REQUESTS) throw missing();
+                || operation == TkBusinessOpenOperation.LINK_REQUESTS
+                || operation == TkBusinessOpenOperation.JOIN_STATUS) throw missing();
         return operation;
+    }
+
+    @PostMapping(value = "/tto/join-status", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<Object> joinStatus(@PathVariable("id") String id, @RequestParam MultiValueMap<String, String> query,
+                                                @RequestBody JsonNode body) {
+        if (!TkOpenApiContext.isBusinessRelay()) throw missing();
+        if (body == null || !body.isObject() || body.size() != 1 || !body.path("officialInviteLink").isTextual()) {
+            throw invalid("Only officialInviteLink is accepted");
+        }
+        return TkOpenApiResponse.success(service.read(workspaceOnly(query), id, TkBusinessOpenOperation.JOIN_STATUS, fields(body)));
     }
 
     private static Map<String, String> flatten(MultiValueMap<String, String> query) {

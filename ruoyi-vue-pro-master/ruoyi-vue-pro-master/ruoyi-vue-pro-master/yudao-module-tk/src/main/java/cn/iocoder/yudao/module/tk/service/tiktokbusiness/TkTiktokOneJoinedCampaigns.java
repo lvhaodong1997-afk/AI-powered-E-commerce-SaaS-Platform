@@ -91,6 +91,21 @@ class TkTiktokOneJoinedCampaigns {
         }
     }
 
+    void recordRelayOutcome(TkTiktokBusinessAccountDO account, String invite, JsonNode response) {
+        if (!canStore(account, invite)) return;
+        JoinState outcome = TkTiktokOneSavedInvites.classify(response);
+        if (outcome == JoinState.JOINED_CONFIRMED) {
+            recordSuccess(account, invite, response);
+            return;
+        }
+        try {
+            record(account, invite, outcome, response);
+        } catch (DataAccessException ex) {
+            log.warn("[recordRelayOutcome][could not persist TikTok One join for account({}), errorType({})]",
+                    account.getId(), ex.getClass().getSimpleName());
+        }
+    }
+
     static boolean confirmed(JsonNode response) {
         return response != null && "0".equals(response.path("code").asText())
                 && !TkTiktokOneSavedInvites.hasOngoingCollabs(response)

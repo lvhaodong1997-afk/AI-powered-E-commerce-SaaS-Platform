@@ -16,7 +16,8 @@ public enum TkBusinessOpenOperation {
     SPARK_SETTING("spark/setting", "spark.write", true), SPARK_AUTHORIZE("spark/authorize", "spark.write", true),
     SPARK_DELETE("spark/delete", "spark.write", true),
     PREREQUISITES("tto/prerequisites", "tto.read"), CAMPAIGNS("tto/campaigns", "tto.read"),
-    LINK_REQUESTS("tto/link-requests", "tto.read"), JOIN("tto/join", "tto.write", true),
+    LINK_REQUESTS("tto/link-requests", "tto.read"), JOIN_STATUS("tto/join-status", "tto.read"),
+    JOIN("tto/join", "tto.write", true),
     CONFIRM("tto/confirm", "tto.write", true), DISCONNECT("disconnect", "manage", true);
 
     public final String path;
