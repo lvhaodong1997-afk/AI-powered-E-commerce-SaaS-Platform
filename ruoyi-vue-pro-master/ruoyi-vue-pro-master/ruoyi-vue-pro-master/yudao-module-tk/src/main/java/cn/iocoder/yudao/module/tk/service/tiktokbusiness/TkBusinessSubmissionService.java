@@ -147,7 +147,11 @@ public class TkBusinessSubmissionService {
             JsonNode response;
             if (ATTACH.equals(kind)) {
                 boolean admin = owner.key.startsWith("admin:");
-                if (!requirePriorJoin && (!admin || !joinedCampaigns.contains(account, invite))) {
+                boolean skipJoin = requirePriorJoin
+                        || (admin ? joinedCampaigns.contains(account, invite)
+                        : joinedCampaigns.detail(account, invite).getSource()
+                        == TkTiktokOneSavedInvites.JoinSource.OFFICIAL);
+                if (!skipJoin) {
                     JsonNode joined = api.joinCreatorCampaign(token, TkTiktokOneAttachRules.joinBody(account.getOpenId(), invite));
                     boolean accepted = admin ? TkTiktokOneJoinedCampaigns.confirmed(joined)
                             : joined != null && (!TkTiktokBusinessApiClient.isBusinessError(joined)
@@ -182,7 +186,7 @@ public class TkBusinessSubmissionService {
             }
             if (TkTiktokBusinessApiClient.isBusinessError(response)) {
                 String error = providerError(response);
-                if (ATTACH.equals(kind) && owner.key.startsWith("admin:")) {
+                if (ATTACH.equals(kind)) {
                     error = attachProviderError(error, response);
                 }
                 finish(id, "FAILED", null, join, null, null, error);

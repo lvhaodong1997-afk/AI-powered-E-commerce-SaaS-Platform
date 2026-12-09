@@ -152,7 +152,8 @@ class TkBusinessSubmissionServiceTest {
                         .put("message", "post_info.is_brand_organic: Missing data for required field."));
 
         assertEquals("TikTok rejected the request (40002)", submit(admin, "key-1", LINK).getError());
-        assertEquals("TikTok rejected the request (40002)", submit(owner, "key-2", LINK).getError());
+        assertEquals("TikTok rejected the request (40002): post_info.is_brand_organic: missing data for required field; request_id="
+                + "2026120721344089ABCDEF0123456789AB", submit(owner, "key-2", LINK).getError());
     }
 
     @Test
@@ -222,6 +223,81 @@ class TkBusinessSubmissionServiceTest {
         jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,"
                         + "official_invite_link,join_status,joined_time) VALUES (?,?,?,?,?,'JOINED_CONFIRMED',CURRENT_TIMESTAMP)",
                 tenant, company, account, openId, invite);
+    }
+
+    private void officialJoined(long tenant, long company, long account, String openId, String invite) {
+        jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,"
+                        + "official_invite_link,join_status,tiktok_request_id,creator,joined_time)"
+                        + " VALUES (?,?,?,?,?,'JOINED_CONFIRMED','official-req','tto:official-join',CURRENT_TIMESTAMP)",
+                tenant, company, account, openId, invite);
+    }
+
+    private void manualJoined(long tenant, long company, long account, String openId, String invite) {
+        jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,"
+                        + "official_invite_link,join_status,creator,joined_time)"
+                        + " VALUES (?,?,?,?,?,'JOINED_CONFIRMED','manual:user-reported-joined',CURRENT_TIMESTAMP)",
+                tenant, company, account, openId, invite);
+    }
+
+    @Test
+    void externalOfficialJoinSkipsJoinAndPublishesOnce() throws Exception {
+        officialJoined(1, 2, 3, "open-id", LINK);
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":1,\"message\":\"Reason: [HasOngoingCollabs].\"}"));
+        when(api.publishBrandedVideo(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":0,\"data\":{\"share_id\":\"new-share\"}}"));
+
+        Task task = submit(owner, "ext-official-1", LINK);
+
+        assertEquals("PROCESSING", task.getState());
+        assertEquals("JOINED", task.getJoinStatus());
+        assertEquals(task.getId(), submit(owner, "ext-official-1", LINK).getId());
+        verify(api, never()).joinCreatorCampaign(anyString(), anyMap());
+        verify(api, times(1)).publishBrandedVideo(anyString(), anyMap());
+    }
+
+    @Test
+    void externalManualJoinIsNotOfficialEvidenceAndStillJoins() throws Exception {
+        manualJoined(1, 2, 3, "open-id", LINK);
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":0,\"request_id\":\"join-ref\"}"));
+        when(api.publishBrandedVideo(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":0,\"data\":{\"share_id\":\"new-share\"}}"));
+
+        assertEquals("PROCESSING", submit(owner, "ext-manual-1", LINK).getState());
+        verify(api).joinCreatorCampaign(anyString(), anyMap());
+        verify(api).publishBrandedVideo(anyString(), anyMap());
+    }
+
+    @Test
+    void externalOfficialJoinDoesNotCoverDifferentCreatorOrInvite() throws Exception {
+        officialJoined(1, 2, 3, "other-open", LINK);
+        officialJoined(1, 2, 3, "open-id", LINK + "other/");
+        when(api.joinCreatorCampaign(anyString(), anyMap())).thenReturn(JSON.readTree(
+                "{\"code\":1,\"message\":\"Reason: [HasOngoingCollabs].\"}"));
+
+        assertEquals("JOIN_FAILED", submit(owner, "ext-mismatch-1", LINK).getJoinStatus());
+        verify(api).joinCreatorCampaign(anyString(), anyMap());
+        verify(api, never()).publishBrandedVideo(anyString(), anyMap());
+    }
+
+    @Test
+    void externalAttachKeepsWhitelistSafeProviderDiagnostics() {
+        officialJoined(1, 2, 3, "open-id", LINK);
+        String requestId = "2026120721344089ABCDEF0123456789AB";
+        when(api.publishBrandedVideo(anyString(), anyMap())).thenReturn(JSON.createObjectNode()
+                .put("code", 40002).put("request_id", requestId)
+                .put("message", "post_info.tto_invite_link: Invalid value " + LINK + " token=test-token\nsecond line"));
+
+        Task task = submit(owner, "ext-safe-1", LINK);
+
+        assertEquals("FAILED", task.getState());
+        assertEquals("JOINED", task.getJoinStatus());
+        assertEquals("TikTok rejected the request (40002): post_info.tto_invite_link: invalid value; request_id="
+                + requestId, task.getError());
+        assertFalse(task.getError().contains(LINK));
+        assertFalse(task.getError().contains("test-token"));
+        verify(api, never()).joinCreatorCampaign(anyString(), anyMap());
     }
 
     private Task submit(Owner target, String key, String invite) {
