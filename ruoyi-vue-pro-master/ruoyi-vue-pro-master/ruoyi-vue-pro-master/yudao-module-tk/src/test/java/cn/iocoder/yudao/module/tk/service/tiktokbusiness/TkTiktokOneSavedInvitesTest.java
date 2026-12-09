@@ -1,9 +1,13 @@
 package cn.iocoder.yudao.module.tk.service.tiktokbusiness;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokBusinessAccountDO;
+import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokTtoTcmAccountDO;
+import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokTtoTcmAccountMapper;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiException;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
+import cn.iocoder.yudao.module.tk.service.tiktoktcm.TkTiktokTtoTcmTokenCipher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
@@ -37,6 +41,7 @@ class TkTiktokOneSavedInvitesTest {
     private final TkTiktokBusinessAccountService accounts = mock(TkTiktokBusinessAccountService.class);
     private final TkTiktokBusinessTokenService tokens = mock(TkTiktokBusinessTokenService.class);
     private final TkTiktokBusinessApiClient api = mock(TkTiktokBusinessApiClient.class);
+    private final TkTiktokOneJoinProbe probe = mock(TkTiktokOneJoinProbe.class);
     private JdbcTemplate jdbc;
     private TkTiktokOneSavedInvites invites;
     private TkTiktokOneJoinedCampaigns joins;
@@ -52,9 +57,9 @@ class TkTiktokOneSavedInvitesTest {
                 + "tenant_id BIGINT,company_id BIGINT,business_account_id BIGINT,open_id VARCHAR_IGNORECASE(128),"
                 + "official_invite_link VARCHAR_IGNORECASE(1024),join_status VARCHAR(32),tiktok_request_id VARCHAR(128),"
                 + "fail_reason VARCHAR(1024),create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-                + "joined_time TIMESTAMP,deleted BOOLEAN DEFAULT FALSE)");
+                + "joined_time TIMESTAMP,creator VARCHAR(64) DEFAULT '',deleted BOOLEAN DEFAULT FALSE)");
         joins = new TkTiktokOneJoinedCampaigns(jdbc);
-        invites = new TkTiktokOneSavedInvites(jdbc, scope, accounts, tokens, api, joins);
+        invites = new TkTiktokOneSavedInvites(jdbc, scope, accounts, tokens, api, joins, probe);
         setOwner(1, 2, 7);
     }
 
@@ -205,6 +210,98 @@ class TkTiktokOneSavedInvitesTest {
         assertEquals(LINK, invites.resolveForAccount(4L, id));
         account.setTenantId(9L);
         assertThrows(TkOpenApiException.class, () -> invites.resolveForAccount(4L, id));
+    }
+
+    @Test
+    void verificationPreservesManualConfirmationAndFailedAttemptWithoutJoining() {
+        String id = save(LINK, "test").getId();
+        TkTiktokBusinessAccountDO account = TkTiktokBusinessAccountDO.builder().id(4L).companyId(2L).openId("open").build();
+        account.setTenantId(1L);
+        when(accounts.getAuthorizedAccount(4L)).thenReturn(account);
+        jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,official_invite_link,join_status,fail_reason) VALUES (1,2,4,'open',?,'JOIN_FAILED','40002')", LINK);
+        jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,official_invite_link,join_status,creator) VALUES (1,2,4,'open',?,'JOINED_CONFIRMED','manual:user-reported-joined')", LINK);
+        when(probe.check(1L, 2L, LINK)).thenReturn(TkTiktokOneJoinProbe.Outcome.CAMPAIGN_NOT_FOUND);
+
+        TkTiktokOneSavedInvites.JoinVerification result = invites.verifyJoin(4L, id);
+        assertEquals(TkTiktokOneJoinProbe.Outcome.CAMPAIGN_NOT_FOUND, result.getOutcome());
+        assertEquals(JoinState.JOINED_CONFIRMED, result.getDetail().getState());
+        assertEquals(TkTiktokOneSavedInvites.JoinSource.MANUAL, result.getDetail().getSource());
+        assertNotEquals(null, result.getDetail().getConfirmedAt());
+        assertEquals(Integer.valueOf(1), jdbc.queryForObject("SELECT COUNT(*) FROM tk_tiktok_one_campaign_join WHERE fail_reason='40002'", Integer.class));
+        verifyNoInteractions(api, tokens);
+
+        setOwner(1, 2, 8);
+        assertThrows(TkOpenApiException.class, () -> invites.verifyJoin(4L, id));
+        verify(probe, times(1)).check(1L, 2L, LINK);
+    }
+
+    @Test
+    void usesRecordedOfficialReceiptWithoutAnotherProviderRequest() throws Exception {
+        String id = save(LINK, "test").getId();
+        TkTiktokBusinessAccountDO account = TkTiktokBusinessAccountDO.builder().id(4L).companyId(2L).openId("open").build();
+        account.setTenantId(1L);
+        when(accounts.getAuthorizedAccount(4L)).thenReturn(account);
+        joins.recordSuccess(account, LINK, new ObjectMapper().readTree("{\"code\":0,\"data\":{}}"));
+
+        TkTiktokOneSavedInvites.JoinVerification result = invites.verifyJoin(4L, id);
+        assertEquals(TkTiktokOneJoinProbe.Outcome.RECORDED_OFFICIAL, result.getOutcome());
+        assertEquals(TkTiktokOneSavedInvites.JoinSource.OFFICIAL, result.getDetail().getSource());
+        verifyNoInteractions(probe, api, tokens);
+    }
+
+    @Test
+    void missingMatchDoesNotCreateJoinEvidence() {
+        String id = save(LINK, "test").getId();
+        TkTiktokBusinessAccountDO account = TkTiktokBusinessAccountDO.builder().id(4L).companyId(2L).openId("open").build();
+        account.setTenantId(1L);
+        when(accounts.getAuthorizedAccount(4L)).thenReturn(account);
+        when(probe.check(1L, 2L, LINK)).thenReturn(TkTiktokOneJoinProbe.Outcome.CAMPAIGN_NOT_FOUND);
+
+        assertEquals(JoinState.NEEDS_JOIN, invites.verifyJoin(4L, id).getDetail().getState());
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject("SELECT COUNT(*) FROM tk_tiktok_one_campaign_join", Integer.class));
+        verifyNoInteractions(api, tokens);
+    }
+
+    @Test
+    void onlyUsesBrandCredentialsFromTheSameTenantAndCompany() throws Exception {
+        TkTiktokTtoTcmAccountMapper brands = mock(TkTiktokTtoTcmAccountMapper.class);
+        TkTiktokTtoTcmTokenCipher cipher = mock(TkTiktokTtoTcmTokenCipher.class);
+        TkTiktokOneJoinProbe lookup = new TkTiktokOneJoinProbe(brands, cipher, api);
+        TkTiktokTtoTcmAccountDO brand = TkTiktokTtoTcmAccountDO.builder().companyId(2L).status(0)
+                .ttoTcmAccountId("123").accessTokenCipher("encrypted").build();
+        brand.setTenantId(9L);
+        when(brands.selectFirstAuthorized(2L)).thenAnswer(invocation -> {
+            assertEquals(Long.valueOf(1L), TenantContextHolder.getTenantId());
+            return brand;
+        });
+        assertEquals(TkTiktokOneJoinProbe.Outcome.AUTH_REQUIRED, lookup.check(1L, 2L, LINK));
+        brand.setTenantId(1L);
+        brand.setCompanyId(9L);
+        assertEquals(TkTiktokOneJoinProbe.Outcome.AUTH_REQUIRED, lookup.check(1L, 2L, LINK));
+        verifyNoInteractions(cipher, api);
+
+        brand.setCompanyId(2L);
+        when(cipher.decryptForVerification("encrypted")).thenReturn("token");
+        when(api.listTcmCampaigns("token", "123")).thenReturn(new ObjectMapper().readTree(
+                "{\"code\":0,\"data\":{\"campaigns\":[],\"page_info\":{\"total_page\":0}}}"));
+        assertEquals(TkTiktokOneJoinProbe.Outcome.CAMPAIGN_NOT_FOUND, lookup.check(1L, 2L, LINK));
+        verify(api).listTcmCampaigns("token", "123");
+        verifyNoMoreInteractions(api);
+    }
+
+    @Test
+    void campaignAndCreatorListDoNotProveParticipation() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        String page = "{\"code\":0,\"data\":{\"page_info\":{\"total_page\":1},\"campaigns\":["
+                + "{\"campaign_id\":\"123\",\"invite_link\":\"" + LINK + "\",\"handle_names\":[\"creator\"]}]}}";
+        assertEquals(TkTiktokOneJoinProbe.Outcome.NO_PARTICIPATION_EVIDENCE,
+                TkTiktokOneJoinProbe.inspect(json.readTree(page), LINK));
+        assertEquals(TkTiktokOneJoinProbe.Outcome.CAMPAIGN_NOT_FOUND,
+                TkTiktokOneJoinProbe.inspect(json.readTree(page), LINK.replace("AbC", "abc")));
+        assertEquals(TkTiktokOneJoinProbe.Outcome.SCAN_LIMIT,
+                TkTiktokOneJoinProbe.inspect(json.readTree(page.replace("total_page\":1", "total_page\":2")), LINK + "&other=1"));
+        assertEquals(TkTiktokOneJoinProbe.Outcome.QUERY_UNAVAILABLE,
+                TkTiktokOneJoinProbe.inspect(json.readTree("{\"code\":40002}"), LINK));
     }
 
     @Test

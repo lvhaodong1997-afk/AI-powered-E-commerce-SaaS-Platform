@@ -11,12 +11,15 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 
 import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokOneSavedInvites.JoinDetail;
+import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokOneSavedInvites.JoinSource;
 import static cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokOneSavedInvites.JoinState;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 class TkTiktokOneJoinedCampaigns {
+    private static final String MANUAL_SOURCE = "manual:user-reported-joined";
+    private static final String OFFICIAL_SOURCE = "tto:official-join";
     private static final String JOIN_ROWS = " FROM tk_tiktok_one_campaign_join"
             + " WHERE tenant_id=? AND company_id=? AND business_account_id=? AND open_id=?"
             + " AND deleted=FALSE";
@@ -38,15 +41,17 @@ class TkTiktokOneJoinedCampaigns {
     }
 
     JoinDetail detail(TkTiktokBusinessAccountDO account, String invite) {
-        JoinDetail empty = new JoinDetail(JoinState.NEEDS_JOIN, false, null, null, null);
+        JoinDetail empty = new JoinDetail(JoinState.NEEDS_JOIN, false, null, null, null, null, null);
         if (!canStore(account, invite)) return empty;
         int fragment = invite.indexOf('#');
         String base = fragment < 0 ? invite : invite.substring(0, fragment);
         String pattern = base.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "#%linkSource=%";
         // The production collation ignores case; creator IDs and invite tokens do not.
-        return jdbc.query("SELECT open_id,official_invite_link,join_status,fail_reason,tiktok_request_id,create_time"
+        return jdbc.query("SELECT open_id,official_invite_link,join_status,fail_reason,tiktok_request_id,create_time,creator,"
+                + "COALESCE(joined_time,create_time) AS confirmed_at"
                 + JOIN_ROWS + " AND (official_invite_link=? OR official_invite_link LIKE ? ESCAPE '!') ORDER BY id DESC", rs -> {
             JoinDetail latest = empty;
+            JoinDetail recorded = null;
             while (rs.next()) {
                 String stored = rs.getString(2);
                 if (!account.getOpenId().equals(rs.getString(1))) continue;
@@ -57,27 +62,38 @@ class TkTiktokOneJoinedCampaigns {
                 }
                 String state = rs.getString(3);
                 if ("JOINED_CONFIRMED".equals(state)) {
-                    return new JoinDetail(JoinState.JOINED_CONFIRMED, false, null, null, null);
+                    String marker = rs.getString(7);
+                    JoinSource source = MANUAL_SOURCE.equals(marker) ? JoinSource.MANUAL
+                            : OFFICIAL_SOURCE.equals(marker) || safeRequestId(rs.getString(5)) != null
+                            ? JoinSource.OFFICIAL : JoinSource.LEGACY;
+                    JoinDetail detail = new JoinDetail(JoinState.JOINED_CONFIRMED, false, null, null, null,
+                            source, rs.getObject("confirmed_at", LocalDateTime.class));
+                    if (source == JoinSource.OFFICIAL) return detail;
+                    if (recorded == null || (recorded.getSource() == JoinSource.LEGACY && source == JoinSource.MANUAL)) {
+                        recorded = detail;
+                    }
+                    continue;
                 }
                 if (latest == empty && ("JOIN_FAILED".equals(state) || "UNKNOWN".equals(state) || "PENDING".equals(state))) {
                     JoinState outcome = "JOIN_FAILED".equals(state) ? JoinState.JOIN_FAILED : JoinState.UNKNOWN;
                     String reason = TkTiktokOneSavedInvites.safeDetail(rs.getString(4));
                     boolean ongoing = outcome == JoinState.UNKNOWN && TkTiktokOneSavedInvites.ONGOING_COLLABS.equals(reason);
                     latest = new JoinDetail(outcome, ongoing, reason, safeRequestId(rs.getString(5)),
-                            rs.getObject(6, LocalDateTime.class));
+                            rs.getObject(6, LocalDateTime.class), null, null);
                 }
             }
-            return latest;
+            return recorded == null ? latest : recorded;
         }, account.getTenantId(), account.getCompanyId(), account.getId(), account.getOpenId(), invite, pattern);
     }
 
     void record(TkTiktokBusinessAccountDO account, String invite, JoinState state, JsonNode response) {
         String requestId = response == null ? null : TkTiktokBusinessApiClient.firstText(response, "request_id", "requestId");
         jdbc.update("INSERT INTO tk_tiktok_one_campaign_join (tenant_id,company_id,business_account_id,open_id,"
-                        + "official_invite_link,join_status,tiktok_request_id,fail_reason,joined_time) VALUES (?,?,?,?,?,?,?,?,"
+                        + "official_invite_link,join_status,tiktok_request_id,fail_reason,creator,joined_time) VALUES (?,?,?,?,?,?,?,?,?,"
                         + (state == JoinState.JOINED_CONFIRMED ? "CURRENT_TIMESTAMP" : "NULL") + ")",
                 account.getTenantId(), account.getCompanyId(), account.getId(), account.getOpenId(), invite,
-                state.name(), safeRequestId(requestId), TkTiktokOneSavedInvites.joinReason(state, response));
+                state.name(), safeRequestId(requestId), TkTiktokOneSavedInvites.joinReason(state, response),
+                state == JoinState.JOINED_CONFIRMED && confirmed(response) ? OFFICIAL_SOURCE : "");
     }
 
     void recordSuccess(TkTiktokBusinessAccountDO account, String invite, JsonNode response) {

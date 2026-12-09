@@ -103,6 +103,24 @@ Poll with `GET /open_api/v1.3/business/publish/status/?business_id=&publish_id=`
 
 Admin APIs: `POST /tk/tiktok-one/attach/publish`, `GET /tk/tiktok-one/attach/{id}`, `GET /tk/tiktok-one/attach/page`.
 
+### Read-only join verification
+
+`GET /admin-api/tk/tiktok-business-center/tto/invites/{id}/join-verification?businessAccountId={accountId}`
+requires an authenticated management-console session and `tk:business-publish-center:query`. It is not part of the signed third-party OpenAPI. The saved invitation is scoped to the current user, company and tenant. The creator account must be authorized in that company and tenant. The endpoint permits three requests per logged-in user per minute.
+
+The `CommonResult` envelope returns `data.detail` (the `join-detail` schema) and `data.outcome` (the lookup result). Both endpoints add optional `source` and `confirmedAt` fields to confirmed joins. `source` is `OFFICIAL` (stored official join receipt), `MANUAL` (user-reported participation recorded by an operator), or `LEGACY` (historical confirmation without provenance). `confirmedAt` is local server time in `yyyy-MM-dd'T'HH:mm:ss` format.
+
+| `outcome` | Meaning |
+| --- | --- |
+| `RECORDED_OFFICIAL` | A stored official receipt confirms this account and invitation. |
+| `AUTH_REQUIRED` | No usable brand TCM authorization in the current company. |
+| `QUERY_UNAVAILABLE` | The upstream query failed or the response was unusable. |
+| `CAMPAIGN_NOT_FOUND` | No exact invitation match in the selected brand account's available page. |
+| `SCAN_LIMIT` | No match on page one; more pages exist or pagination is unknown. |
+| `NO_PARTICIPATION_EVIDENCE` | The campaign matches, but its data does not prove this creator joined. |
+
+Without a stored official receipt, the endpoint queries only the first page (up to five campaigns) for the selected authorized brand account. It does not follow invitation links. A campaign or creator-list match is not join evidence; failing to match is not proof of non-membership. The endpoint does not resubmit a join or change publishing eligibility.
+
 Success for production is still a **normal viewer tapping Watch Now**. This round does not and must not call live TikTok or claim Watch Now works. The workbench 「发布并挂载」 button is included in this release. The Business app may still be pending review and credentials may be unfilled, so clicks can fail. Watch Now remains the success criterion; this deploy does not call live TikTok or claim Watch Now works.
 
 ## 5. Fallback post-hoc link (implemented, not the default path)

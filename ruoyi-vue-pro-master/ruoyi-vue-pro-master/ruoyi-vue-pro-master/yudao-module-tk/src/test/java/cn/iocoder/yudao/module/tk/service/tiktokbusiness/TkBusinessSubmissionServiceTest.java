@@ -49,7 +49,7 @@ class TkBusinessSubmissionServiceTest {
                 + " tenant_id BIGINT, company_id BIGINT, business_account_id BIGINT, open_id VARCHAR_IGNORECASE(128),"
                 + " official_invite_link VARCHAR_IGNORECASE(1024), join_status VARCHAR(32), tiktok_request_id VARCHAR(128),"
                 + " fail_reason VARCHAR(1024), create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
-                + " joined_time TIMESTAMP, deleted BOOLEAN DEFAULT FALSE)");
+                + " joined_time TIMESTAMP, creator VARCHAR(64) DEFAULT '', deleted BOOLEAN DEFAULT FALSE)");
         TkTiktokBusinessAccountMapper accounts = mock(TkTiktokBusinessAccountMapper.class);
         TkTiktokBusinessTokenService tokens = mock(TkTiktokBusinessTokenService.class);
         TkTiktokBusinessAccountDO account = TkTiktokBusinessAccountDO.builder().id(3L).companyId(2L)

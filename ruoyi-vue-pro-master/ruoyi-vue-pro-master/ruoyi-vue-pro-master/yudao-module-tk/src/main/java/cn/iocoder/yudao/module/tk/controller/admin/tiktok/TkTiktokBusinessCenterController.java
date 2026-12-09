@@ -13,6 +13,8 @@ import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkBusinessSubmissionSer
 import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTiktokOneSavedInvites;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiException;
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
+import cn.iocoder.yudao.framework.ratelimiter.core.annotation.RateLimiter;
+import cn.iocoder.yudao.framework.ratelimiter.core.keyresolver.impl.ExpressionRateLimiterKeyResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
@@ -375,6 +377,17 @@ public class TkTiktokBusinessCenterController {
     public CommonResult<TkTiktokOneSavedInvites.JoinDetail> savedInviteJoinDetail(@PathVariable("id") String id,
             @RequestParam("businessAccountId") long accountId) {
         return submissionResult(() -> savedInvites.joinDetail(accountId, id));
+    }
+
+    @GetMapping("/tto/invites/{id}/join-verification")
+    @Operation(summary = "只读核验 TikTok One 达人加入状态")
+    @PreAuthorize("@ss.hasPermission('tk:business-publish-center:query')")
+    @RateLimiter(time = 60, count = 3, keyResolver = ExpressionRateLimiterKeyResolver.class,
+            keyArg = "'tk:tto:join-verification:' + T(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils).getLoginUserId()")
+    @ApiAccessLog(enable = false)
+    public CommonResult<TkTiktokOneSavedInvites.JoinVerification> verifySavedInviteJoin(@PathVariable("id") String id,
+            @RequestParam("businessAccountId") long accountId) {
+        return submissionResult(() -> savedInvites.verifyJoin(accountId, id));
     }
 
     @PostMapping("/tto/invites/{id}/join")

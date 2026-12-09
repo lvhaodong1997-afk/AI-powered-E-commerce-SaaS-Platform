@@ -423,14 +423,18 @@
               <div class="flex flex-wrap items-center gap-8px">
                 <el-tag :type="ttoJoinTag" class="tto-join-status">{{ ttoJoinLabel }}</el-tag>
                 <el-tooltip content="刷新加入状态">
-                  <el-button aria-label="刷新加入状态" :loading="ttoJoinLoading" :disabled="!accountId || !ttoInviteId || ttoJoining" @click="loadTtoJoinState">
+                  <el-button aria-label="刷新加入状态" :loading="ttoJoinLoading" :disabled="!accountId || !ttoInviteId || ttoJoining || ttoVerifying" @click="loadTtoJoinState">
                     <Icon icon="ep:refresh" />
                   </el-button>
                 </el-tooltip>
+                <el-button :loading="ttoVerifying"
+                  :disabled="!accountId || !ttoInviteId || ttoJoinLoading || ttoJoining"
+                  @click="verifyTtoJoin" v-hasPermi="['tk:business-publish-center:query']">核验加入状态</el-button>
                 <el-button type="primary" :loading="ttoJoining"
-                  :disabled="!accountId || !ttoInviteId || ttoJoinLoading || !ttoJoinState || ttoJoined"
+                  :disabled="!accountId || !ttoInviteId || ttoJoinLoading || ttoVerifying || !ttoJoinState || ttoJoined"
                   @click="joinCampaign" v-hasPermi="['tk:business-publish-center:create']">达人加入活动</el-button>
               </div>
+              <div v-if="ttoJoinCheck" class="w-full text-13px leading-5 text-gray-600" aria-live="polite">{{ ttoJoinCheck }}</div>
               <div v-if="!ttoJoinLoading && (ttoJoinState === 'JOIN_FAILED' || ttoJoinDetail?.ongoingCollabs)"
                 class="w-full break-all text-13px leading-5 text-gray-600" aria-live="polite">
                 <div>{{ ttoJoinDetail?.reason || '本次未记录详细原因' }}</div>
@@ -572,6 +576,7 @@ import {
   type TkBusinessAttachTask,
   type TkTtoSavedInvite,
   type TkTtoJoinDetail,
+  type TkTtoJoinVerification,
   type TkTtoJoinState
 } from '@/api/tk/businessPublishCenter'
 import { Qrcode } from '@/components/Qrcode'
@@ -657,6 +662,8 @@ const ttoInviteBusy = computed(() => ttoDecoding.value || ttoInviteSaving.value)
 const ttoJoinLoading = ref(false)
 const ttoJoinState = ref<TkTtoJoinState>()
 const ttoJoinDetail = ref<TkTtoJoinDetail>()
+const ttoVerifying = ref(false)
+const ttoJoinCheck = ref('')
 const ttoJoining = ref(false)
 const ttoLinking = ref(false)
 let ttoJoinRequest = 0
@@ -665,7 +672,12 @@ const ttoJoinLabel = computed(() => {
   if (!accountId.value || !ttoInviteId.value) return '请选择达人账号和邀请链接'
   if (ttoJoinLoading.value) return '查询中'
   switch (ttoJoinState.value) {
-    case 'JOINED_CONFIRMED': return '已加入本项目'
+    case 'JOINED_CONFIRMED':
+      switch (ttoJoinDetail.value?.source) {
+        case 'MANUAL': return '已加入（人工确认）'
+        case 'OFFICIAL': return '已加入（官方确认）'
+        default: return '已加入（历史记录）'
+      }
     case 'NEEDS_JOIN': return '需要加入本项目（ClipForge 暂无确认记录）'
     case 'JOIN_FAILED': return '加入失败'
     case 'UNKNOWN': return ttoJoinDetail.value?.ongoingCollabs ? '已有合作，待核对本项目' : '结果待核对'
@@ -1626,6 +1638,8 @@ async function loadTtoJoinState() {
   const invite = ttoInviteId.value
   ttoJoinState.value = undefined
   ttoJoinDetail.value = undefined
+  ttoVerifying.value = false
+  ttoJoinCheck.value = ''
   ttoJoinLoading.value = Boolean(account && invite)
   if (!account || !invite) return
   try {
@@ -1638,6 +1652,35 @@ async function loadTtoJoinState() {
     // Request errors are surfaced by the shared HTTP client.
   } finally {
     if (request === ttoJoinRequest) ttoJoinLoading.value = false
+  }
+}
+
+const ttoJoinCheckMessages: Record<TkTtoJoinVerification['outcome'], string> = {
+  RECORDED_OFFICIAL: '已找到该达人加入本活动的官方回执',
+  AUTH_REQUIRED: '待核验：当前公司没有可用的品牌 TCM 授权',
+  QUERY_UNAVAILABLE: '待核验：暂时无法查询官方活动',
+  CAMPAIGN_NOT_FOUND: '待核验：当前品牌的官方活动未匹配到这条邀请',
+  SCAN_LIMIT: '待核验：已查询的活动未匹配到这条邀请',
+  NO_PARTICIPATION_EVIDENCE: '待核验：找到了活动，官方未返回该达人的加入状态'
+}
+
+async function verifyTtoJoin() {
+  const account = accountId.value
+  const invite = ttoInviteId.value
+  if (!account || !invite || ttoJoinLoading.value || ttoJoining.value || ttoVerifying.value) return
+  const request = ++ttoJoinRequest
+  ttoVerifying.value = true
+  ttoJoinCheck.value = ''
+  try {
+    const result = await TkBusinessPublishCenterApi.verifyTtoJoin(invite, account)
+    if (request !== ttoJoinRequest || account !== accountId.value || invite !== ttoInviteId.value) return
+    ttoJoinDetail.value = result.detail
+    ttoJoinState.value = result.detail.state
+    ttoJoinCheck.value = ttoJoinCheckMessages[result.outcome]
+  } catch {
+    if (request === ttoJoinRequest) ttoJoinCheck.value = '待核验：暂时无法查询官方活动'
+  } finally {
+    if (request === ttoJoinRequest) ttoVerifying.value = false
   }
 }
 

@@ -73,11 +73,19 @@ export interface TkTtoUploadStatus {
 export type TkTtoJoinState = 'JOINED_CONFIRMED' | 'NEEDS_JOIN' | 'JOIN_FAILED' | 'UNKNOWN'
 
 export interface TkTtoJoinDetail {
+  source?: 'OFFICIAL' | 'MANUAL' | 'LEGACY' | null
+  confirmedAt?: string | null
   state: TkTtoJoinState
   ongoingCollabs: boolean
   reason?: string
   requestId?: string
   attemptedAt?: string | number
+}
+
+export interface TkTtoJoinVerification {
+  detail: TkTtoJoinDetail
+  outcome: 'RECORDED_OFFICIAL' | 'AUTH_REQUIRED' | 'QUERY_UNAVAILABLE' | 'CAMPAIGN_NOT_FOUND'
+    | 'SCAN_LIMIT' | 'NO_PARTICIPATION_EVIDENCE'
 }
 
 const BASE = '/tk/tiktok-business-center'
@@ -216,6 +224,8 @@ export const TkBusinessPublishCenterApi = {
     request.get<TkTtoJoinState>({ url: `${BASE}/tto/invites/${id}/status`, params: { businessAccountId } }),
   getTtoJoinDetail: (id: string, businessAccountId: number) =>
     request.get<TkTtoJoinDetail>({ url: `${BASE}/tto/invites/${id}/join-detail`, params: { businessAccountId } }),
+  verifyTtoJoin: (id: string, businessAccountId: number) =>
+    request.get<TkTtoJoinVerification>({ url: `${BASE}/tto/invites/${id}/join-verification`, params: { businessAccountId }, timeout: 30000 }),
   joinSavedTtoInvite: (id: string, businessAccountId: number) =>
     request.post<TkTtoJoinState>({ url: `${BASE}/tto/invites/${id}/join`, params: { businessAccountId }, timeout: 120000 }),
   submitTtoPublish: (data: { businessAccountId: number; officialInviteLink?: string; inviteId?: string; generationTaskId?: number; videoUrl?: string; caption?: string; idempotencyKey: string }) =>

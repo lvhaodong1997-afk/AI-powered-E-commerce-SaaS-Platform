@@ -65,6 +65,7 @@ public class TkTiktokOneSavedInvites {
     private final TkTiktokBusinessTokenService tokens;
     private final TkTiktokBusinessApiClient api;
     private final TkTiktokOneJoinedCampaigns joins;
+    private final TkTiktokOneJoinProbe probe;
 
     public List<Invite> list() {
         Owner owner = owner();
@@ -114,6 +115,20 @@ public class TkTiktokOneSavedInvites {
     public JoinDetail joinDetail(long accountId, String id) {
         Owner owner = owner();
         return joins.detail(account(owner, accountId, false), require(owner, id).inviteLink);
+    }
+
+    public JoinVerification verifyJoin(long accountId, String id) {
+        Owner owner = owner();
+        String invite = require(owner, id).inviteLink;
+        TkTiktokBusinessAccountDO account = account(owner, accountId, false);
+        JoinDetail detail = joins.detail(account, invite);
+        if (detail.getSource() == JoinSource.OFFICIAL) {
+            return new JoinVerification(detail, TkTiktokOneJoinProbe.Outcome.RECORDED_OFFICIAL);
+        }
+        TkTiktokOneJoinProbe.Outcome outcome = probe.check(owner.tenant, owner.company, invite);
+        detail = joins.detail(account, invite);
+        return new JoinVerification(detail, detail.getSource() == JoinSource.OFFICIAL
+                ? TkTiktokOneJoinProbe.Outcome.RECORDED_OFFICIAL : outcome);
     }
 
     public String resolveForAccount(long accountId, String id) {
@@ -315,6 +330,8 @@ public class TkTiktokOneSavedInvites {
 
     public enum JoinState { JOINED_CONFIRMED, NEEDS_JOIN, JOIN_FAILED, UNKNOWN }
 
+    public enum JoinSource { OFFICIAL, MANUAL, LEGACY }
+
     @Value
     public static class JoinDetail {
         JoinState state;
@@ -323,6 +340,15 @@ public class TkTiktokOneSavedInvites {
         String requestId;
         @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         LocalDateTime attemptedAt;
+        JoinSource source;
+        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        LocalDateTime confirmedAt;
+    }
+
+    @Value
+    public static class JoinVerification {
+        JoinDetail detail;
+        TkTiktokOneJoinProbe.Outcome outcome;
     }
 
     @Value
