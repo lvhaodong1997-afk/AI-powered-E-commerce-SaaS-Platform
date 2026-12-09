@@ -93,6 +93,8 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
     @Resource
     private TkOssObjectStorageService ossObjectStorageService;
     @Resource
+    private TkTtoMultipartUpload ttoMultipartUpload;
+    @Resource
     private TkPublishFilePreparationService publishFilePreparationService;
     @Resource
     private TkTiktokTtoTcmAccountService tcmAccountService;
@@ -752,7 +754,9 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
             tenantId = task.getTenantId();
             companyId = task.getCompanyId();
         }
-        return ensureVerifiedPublishUrl(raw, tenantId, companyId);
+        String verified = ensureVerifiedPublishUrl(raw, tenantId, companyId);
+        ttoMultipartUpload.retainCompletedSource(verified, tenantId, companyId);
+        return verified;
     }
 
     String resolveAttachmentVideo(Long generationId, String uploadedUrl, Long tenantId, Long companyId) {
@@ -770,7 +774,9 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
         } catch (IllegalArgumentException ex) {
             throw TkBusinessSubmissionService.missing();
         }
-        return ensureVerifiedPublishUrl(uploadedUrl, tenantId, companyId);
+        String verified = ensureVerifiedPublishUrl(uploadedUrl, tenantId, companyId);
+        ttoMultipartUpload.retainCompletedSource(verified, tenantId, companyId);
+        return verified;
     }
 
     private List<String> resolvePhotoUrls(TkTiktokBusinessCenterPublishReqVO reqVO) {

@@ -64,6 +64,12 @@ export interface TkTtoSavedInvite {
   remark: string
 }
 
+export interface TkTtoUploadStatus {
+  id: string
+  uploadedParts: number[]
+  url?: string
+}
+
 export type TkTtoJoinState = 'JOINED_CONFIRMED' | 'NEEDS_JOIN' | 'JOIN_FAILED' | 'UNKNOWN'
 
 export interface TkTtoJoinDetail {
@@ -191,6 +197,14 @@ export const TkBusinessPublishCenterApi = {
   getTtoPrerequisites: async () => {
     return await request.get<TkBusinessCenterTtoPrerequisiteVO>({ url: `${BASE}/tto/prerequisites` })
   },
+  createTtoUpload: (data: { businessAccountId: number; fileName: string; fileSize: number }) =>
+    request.post<TkTtoUploadStatus>({ url: `${BASE}/tto/uploads`, data }),
+  getTtoUpload: (id: string) => request.get<TkTtoUploadStatus>({ url: `${BASE}/tto/uploads/${id}` }),
+  signTtoPart: (id: string, partNumber: number) =>
+    request.post<string>({ url: `${BASE}/tto/uploads/${id}/parts/${partNumber}` }),
+  completeTtoUpload: (id: string) =>
+    request.post<TkTtoUploadStatus>({ url: `${BASE}/tto/uploads/${id}/complete`, timeout: 60000 }),
+  cancelTtoUpload: (id: string) => request.delete<boolean>({ url: `${BASE}/tto/uploads/${id}` }),
   listTtoInvites: () => request.get<TkTtoSavedInvite[]>({ url: `${BASE}/tto/invites` }),
   decodeTtoInvitePoster: (data: FormData) =>
     request.post<string[]>({ url: `${BASE}/tto/invites/decode`, data }),

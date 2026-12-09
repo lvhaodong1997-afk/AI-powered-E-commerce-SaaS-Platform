@@ -10,6 +10,8 @@ import org.apache.ibatis.annotations.Update;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static cn.iocoder.yudao.module.tk.service.upload.TkUploadSessionAccessPolicy.TTO_MULTIPART;
+
 @Mapper
 public interface TkUploadSessionMapper extends BaseMapperX<TkUploadSessionDO> {
     @org.apache.ibatis.annotations.Select("SELECT * FROM tk_upload_session WHERE deleted=0 AND purpose='PHOTO' AND status='PROCESSING' "
@@ -71,8 +73,17 @@ public interface TkUploadSessionMapper extends BaseMapperX<TkUploadSessionDO> {
     default List<TkUploadSessionDO> selectExpired(LocalDateTime now, int limit) {
         return selectList(new LambdaQueryWrapperX<TkUploadSessionDO>()
                 .eq(TkUploadSessionDO::getStatus, "UPLOADING")
+                .ne(TkUploadSessionDO::getStorageMode, TTO_MULTIPART)
                 .le(TkUploadSessionDO::getExpiresAt, now)
                 .orderByAsc(TkUploadSessionDO::getId)
                 .last("LIMIT " + Math.max(1, limit)));
     }
+
+    @org.apache.ibatis.annotations.Select("SELECT * FROM tk_upload_session WHERE deleted=0 AND storage_mode='tto-oss' "
+            + "AND (status='UPLOADING' OR (status='COMPLETED' AND purpose IS NULL)) AND expires_at<=NOW() "
+            + "ORDER BY update_time,id LIMIT 20")
+    List<TkUploadSessionDO> selectExpiredTto();
+
+    @Update("UPDATE tk_upload_session SET update_time=NOW() WHERE id=#{id} AND deleted=0 AND storage_mode='tto-oss'")
+    void deferTtoCleanup(@Param("id") Long id);
 }

@@ -454,10 +454,16 @@
               </el-select>
             </el-form-item>
             <el-form-item v-else label="本地视频">
-              <el-upload :show-file-list="false" :http-request="uploadTtoVideo" accept=".mp4,.mov,.webm">
+              <el-upload :disabled="ttoUploading || ttoSubmitting" :show-file-list="false" :http-request="uploadTtoVideo" accept=".mp4,.mov,.webm">
                 <el-button :loading="ttoUploading"><Icon icon="ep:upload" class="mr-4px" />选择视频</el-button>
               </el-upload>
-              <span class="ml-8px">{{ ttoFileName }}</span>
+              <span class="ml-8px break-all">{{ ttoFileName }}</span>
+              <div v-if="ttoUploading || ttoUploadFailed" class="w-full flex flex-wrap items-center gap-8px mt-8px">
+                <el-progress :percentage="ttoUploadPercent" :status="ttoUploadFailed ? 'exception' : undefined" class="w-180px max-w-full" />
+                <span v-if="ttoUploadFailed">上传未完成</span>
+                <el-button v-if="ttoUploadFailed" link type="primary" @click="retryTtoUpload">重试</el-button>
+                <el-button link @click="clearTtoUpload()">取消上传</el-button>
+              </div>
             </el-form-item>
             <el-form-item label="视频文案">
               <el-input v-model="ttoCaption" type="textarea" maxlength="4000" :rows="2" />
@@ -570,6 +576,7 @@ import {
 } from '@/api/tk/businessPublishCenter'
 import { Qrcode } from '@/components/Qrcode'
 import TiktokProjectEntry from './components/TiktokProjectEntry.vue'
+import { putTtoPart, TTO_MAX_BYTES, uploadTtoParts } from './ttoOssUpload.mjs'
 
 defineOptions({ name: 'TkBusinessPublishCenter' })
 
@@ -674,6 +681,9 @@ const ttoFileName = ref('')
 const ttoCaption = ref('')
 const ttoSubmitting = ref(false)
 const ttoUploading = ref(false)
+const ttoUploadFailed = ref(false)
+const ttoUploadPercent = ref(0)
+let ttoUpload: { file: File; account: number; id?: string; abort: AbortController } | undefined
 const ttoHistory = ref<TkBusinessAttachTask[]>([])
 const ttoHistoryLoading = ref(false)
 const ttoRefreshing = ref('')
@@ -1697,18 +1707,67 @@ function ttoStateLabel(state?: string) {
 }
 
 async function uploadTtoVideo(option: { file: File }) {
+  const selected = accountId.value
+  if (!selected || ttoUploading.value || ttoSubmitting.value) return
+  if (!/\.(mp4|mov|webm)$/i.test(option.file.name) || option.file.size < 1 || option.file.size > TTO_MAX_BYTES) {
+    message.warning('请选择不超过 500 MB 的 MP4、MOV 或 WebM 视频')
+    return
+  }
+  clearTtoUpload()
+  ttoFileName.value = option.file.name
+  ttoUpload = { file: option.file, account: selected, abort: new AbortController() }
+  await retryTtoUpload()
+}
+
+async function retryTtoUpload() {
+  const current = ttoUpload
+  if (!current || ttoUploading.value) return
   ttoUploading.value = true
+  ttoUploadFailed.value = false
+  const { signal } = current.abort
+  try {
+    const { file } = current
+    const session = current.id ? await TkBusinessPublishCenterApi.getTtoUpload(current.id)
+      : await TkBusinessPublishCenterApi.createTtoUpload({ businessAccountId: current.account, fileName: file.name, fileSize: file.size })
+    current.id = session.id
+    if (signal.aborted) {
+      void TkBusinessPublishCenterApi.cancelTtoUpload(session.id).catch(() => {})
+      return
+    }
+    let media = session
+    if (!session.url) {
+      await uploadTtoParts(file, session.uploadedParts, async (part, body, report) => {
+        const url = await TkBusinessPublishCenterApi.signTtoPart(session.id, part)
+        await putTtoPart(url, body, report, signal)
+      }, (bytes) => {
+        if (ttoUpload === current) ttoUploadPercent.value = Math.min(99, Math.floor(bytes * 100 / file.size))
+      }, signal)
+      signal.throwIfAborted()
+      media = await TkBusinessPublishCenterApi.completeTtoUpload(session.id)
+    }
+    if (ttoUpload === current) {
+      ttoUploadedUrl.value = media.url || ''
+      ttoUploadPercent.value = 100
+    }
+  } catch {
+    if (ttoUpload === current) ttoUploadFailed.value = true
+  } finally {
+    if (ttoUpload === current) ttoUploading.value = false
+  }
+}
+
+function clearTtoUpload() {
+  const previous = ttoUpload
+  ttoUpload = undefined
+  previous?.abort.abort()
+  if (previous?.id && !ttoUploadedUrl.value) {
+    void TkBusinessPublishCenterApi.cancelTtoUpload(previous.id).catch(() => {})
+  }
+  ttoUploading.value = false
+  ttoUploadFailed.value = false
+  ttoUploadPercent.value = 0
   ttoUploadedUrl.value = ''
   ttoFileName.value = ''
-  try {
-    const form = new FormData()
-    form.append('file', option.file)
-    const media = await TkBusinessPublishCenterApi.uploadMedia(form)
-    ttoUploadedUrl.value = media.url
-    ttoFileName.value = option.file.name
-  } finally {
-    ttoUploading.value = false
-  }
 }
 
 async function loadTtoHistory(background = false) {
@@ -1772,6 +1831,7 @@ watch([accountId, () => publishForm.mediaType, () => publishForm.draft], () => {
 }, { flush: 'sync' })
 
 watch([accountId, ttoInviteId], () => {
+  clearTtoUpload()
   ttoResult.value = undefined
   void loadTtoJoinState()
 }, { flush: 'sync' })
@@ -1801,6 +1861,7 @@ const ttoHistoryTimer = window.setInterval(() => {
 }, 30000)
 
 onUnmounted(() => {
+  clearTtoUpload()
   window.clearInterval(ttoHistoryTimer)
   window.removeEventListener('message', onAuthMessage)
 })

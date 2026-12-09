@@ -51,6 +51,8 @@ public class TkUploadSessionDO extends TenantBaseDO {
     /** Unsigned object URL fixed at session creation; null means historical material bucket. */
     private String storageUrl;
 
+    private String ossMultipartId;
+
     private String status;
 
     private LocalDateTime expiresAt;

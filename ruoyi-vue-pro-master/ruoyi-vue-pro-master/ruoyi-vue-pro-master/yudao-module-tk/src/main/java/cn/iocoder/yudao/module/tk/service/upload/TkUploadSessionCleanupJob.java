@@ -16,7 +16,7 @@ public class TkUploadSessionCleanupJob {
     @Scheduled(cron = "${tk.generation.upload.session-cleanup-cron:0 25 * * * ?}")
     public void cleanup() {
         try {
-            int count = uploadSessionService.expireSessions();
+            int count = uploadSessionService.expireSessions() + uploadSessionService.expireTtoSessions();
             if (count > 0) {
                 log.info("[cleanup][expiredUploadSessions({})]", count);
             }

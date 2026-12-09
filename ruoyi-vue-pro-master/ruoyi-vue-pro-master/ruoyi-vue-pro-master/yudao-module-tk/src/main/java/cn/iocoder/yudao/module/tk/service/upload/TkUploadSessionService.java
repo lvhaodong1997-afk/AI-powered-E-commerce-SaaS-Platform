@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.tk.dal.mysql.TkUploadSessionMapper;
 import cn.iocoder.yudao.module.tk.framework.config.TkGenerationProperties;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
+import cn.iocoder.yudao.module.tk.service.tiktokbusiness.TkTtoMultipartUpload;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,8 @@ public class TkUploadSessionService {
     private TkLocalUploadStorageService localUploadStorageService;
     @Resource
     private TkOssObjectStorageService ossObjectStorageService;
+    @Resource
+    private TkTtoMultipartUpload ttoMultipartUpload;
 
     public void create(String uploadId, TkMaterialLibraryDO library, String fileName, Long fileSize,
                        String contentType, String storageMode) {
@@ -236,5 +239,20 @@ public class TkUploadSessionService {
             }
         }
         return claimed;
+    }
+
+    public int expireTtoSessions() {
+        return TenantUtils.executeIgnore(() -> {
+            int count = 0;
+            for (TkUploadSessionDO session : sessionMapper.selectExpiredTto()) {
+                try {
+                    if (ttoMultipartUpload.expire(session.getUploadId())) count++;
+                } catch (RuntimeException ex) {
+                    sessionMapper.deferTtoCleanup(session.getId());
+                    log.warn("[expireTtoSessions][cleanup will retry, uploadId({})]", session.getUploadId());
+                }
+            }
+            return count;
+        });
     }
 }
