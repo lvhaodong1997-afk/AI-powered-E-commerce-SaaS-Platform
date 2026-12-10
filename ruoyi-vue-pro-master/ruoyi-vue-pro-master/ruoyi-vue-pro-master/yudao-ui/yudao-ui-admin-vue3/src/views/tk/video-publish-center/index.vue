@@ -879,7 +879,7 @@ const router = useRouter()
 const { currentRoute } = router
 const TIKTOK_AUTH_MESSAGE_TYPE = 'TK_TIKTOK_AUTH_RESULT'
 const TIKTOK_BUSINESS_AUTH_MESSAGE_TYPE = 'TK_TIKTOK_BUSINESS_AUTH_RESULT'
-const MAX_TIKTOK_VIDEO_SIZE = 1_000_000_000
+const MAX_TIKTOK_VIDEO_SIZE = 2_000_000_000
 
 const formatAge = (seconds?: number) => {
   if (seconds === undefined || seconds === null || seconds <= 0) return '-'
@@ -1436,7 +1436,7 @@ const handlePublishFileChange = async (event: Event) => {
   if (!file) return
   input.value = ''
   if (file.size > MAX_TIKTOK_VIDEO_SIZE) {
-    message.warning('视频文件不能超过 1GB')
+    message.warning('视频文件不能超过 2 GB')
     return
   }
   uploadedPublishMedia.value = undefined

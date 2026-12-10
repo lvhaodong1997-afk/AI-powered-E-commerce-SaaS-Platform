@@ -5,6 +5,7 @@ import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkPublishFileCopyDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.openapi.TkOpenTiktokMediaDO;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkPublishFileCopyMapper;
+import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokMediaTransfer;
 import cn.iocoder.yudao.module.tk.service.upload.TkOssObjectStorageClient.ObjectMetadata;
 import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
@@ -59,7 +60,8 @@ public class TkPublishFilePreparationService {
             if (!java.util.Arrays.asList("mp4", "mov", "webm").contains(extension)) throw new IllegalArgumentException("发布视频格式无效");
             String key = "tk/open-api/" + clientId + "/publish-copies/" + hash + "." + extension;
             TkOssObjectStorageService target = storage.publishStorage();
-            target.uploadFile(key, path, 1_000_000_000L, "mov".equals(extension) ? "video/quicktime" : "video/" + extension);
+            target.uploadFile(key, path, TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES,
+                    "mov".equals(extension) ? "video/quicktime" : "video/" + extension);
             return target.unsignedUrl(key);
         } catch (java.io.IOException ex) { throw new IllegalStateException("发布远程文件准备失败，请重试", ex); }
     }

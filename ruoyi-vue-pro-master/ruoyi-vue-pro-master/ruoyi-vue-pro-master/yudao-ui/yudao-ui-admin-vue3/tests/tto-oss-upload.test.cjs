@@ -2,6 +2,17 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const load = () => import('../src/views/tk/business-publish-center/ttoOssUpload.mjs')
 
+test('a full 1 GB business video uses 15 parts without allocating a video', async () => {
+  const { uploadTtoParts, TTO_MAX_BYTES, TTO_PART_BYTES } = await load()
+  assert.equal(TTO_MAX_BYTES, 1_000_000_000)
+  const sent = []
+  const file = { size: TTO_MAX_BYTES, slice: (start, end) => ({ size: end - start }) }
+  await uploadTtoParts(file, [], async (part, body) => sent.push([part, body.size]), () => {})
+  assert.equal(sent.length, 15)
+  assert.deepEqual(sent[0], [1, TTO_PART_BYTES])
+  assert.deepEqual(sent.at(-1), [15, 60_475_904])
+})
+
 test('retries the failed part only, preserving 64 MiB boundaries and the last byte', async () => {
   const { uploadTtoParts, TTO_PART_BYTES } = await load()
   const sizes = []

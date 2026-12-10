@@ -158,7 +158,7 @@
               <el-button class="ml-8px" @click="loadReadyVideos">刷新成片</el-button>
             </el-form-item>
             <el-form-item v-if="publishForm.mediaType === 'VIDEO' && videoSource === 'upload'" label="上传视频">
-              <el-upload :show-file-list="false" :http-request="uploadVideoFile" accept="video/mp4,video/quicktime,video/webm">
+              <el-upload :disabled="!accountId || uploading || publishing" :show-file-list="false" :http-request="uploadVideoFile" accept="video/mp4,video/quicktime,video/webm">
                 <el-button :loading="uploading">上传到已验证域名</el-button>
               </el-upload>
               <div v-if="publishForm.videoUrl" class="muted mt-6px">{{ publishForm.videoUrl }}</div>
@@ -221,7 +221,7 @@
               <span class="official-error" role="status">未能获取账号发布限制，请刷新后重试。</span>
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" :loading="publishing" :disabled="!accountId || (!publishForm.draft && (!settingsReady || settingsLoading))" @click="submitPublish" v-hasPermi="['tk:business-publish-center:create']">开始发布</el-button>
+              <el-button type="primary" :loading="publishing" :disabled="!accountId || uploading || (!publishForm.draft && (!settingsReady || settingsLoading))" @click="submitPublish" v-hasPermi="['tk:business-publish-center:create']">开始发布</el-button>
               <el-button @click="loadSettings" :loading="settingsLoading" :disabled="!accountId">刷新账号限制</el-button>
             </el-form-item>
           </el-form>
@@ -697,6 +697,7 @@ const ttoUploading = ref(false)
 const ttoUploadFailed = ref(false)
 const ttoUploadPercent = ref(0)
 let ttoUpload: { file: File; account: number; id?: string; abort: AbortController } | undefined
+let businessVideoUpload: AbortController | undefined
 const ttoHistory = ref<TkBusinessAttachTask[]>([])
 const ttoHistoryLoading = ref(false)
 const ttoRefreshing = ref('')
@@ -1238,11 +1239,30 @@ async function loadReadyVideos() {
 }
 
 async function uploadVideoFile(option: any) {
+  const account = accountId.value
+  if (!account || uploading.value) return
+  const file: File = option.file
+  if (!isBusinessVideo(file)) {
+    message.warning('请选择不超过 1 GB 的 MP4、MOV 或 WebM 视频')
+    return
+  }
   uploading.value = true
+  const abort = new AbortController()
+  businessVideoUpload = abort
+  let uploadId: string | undefined
   try {
-    const form = new FormData()
-    form.append('file', option.file)
-    const data = await TkBusinessPublishCenterApi.uploadMedia(form)
+    let data
+    if (file.size > 500_000_000) {
+      const session = await TkBusinessPublishCenterApi.createTtoUpload({ businessAccountId: account, fileName: file.name, fileSize: file.size })
+      uploadId = session.id
+      data = await completeBusinessVideoUpload(file, session, abort.signal)
+      uploadId = undefined
+    } else {
+      const form = new FormData()
+      form.append('file', file)
+      data = await TkBusinessPublishCenterApi.uploadMedia(form)
+    }
+    if (abort.signal.aborted || account !== accountId.value) return
     publishForm.videoUrl = data.url
     publishForm.generationTaskId = undefined
     message.success('已上传到已验证域名')
@@ -1251,6 +1271,8 @@ async function uploadVideoFile(option: any) {
     option.onError?.(error)
     throw error
   } finally {
+    if (uploadId) void TkBusinessPublishCenterApi.cancelTtoUpload(uploadId).catch(() => {})
+    businessVideoUpload = undefined
     uploading.value = false
   }
 }
@@ -1750,11 +1772,27 @@ function ttoStateLabel(state?: string) {
   return state ? labels[state] || state : '-'
 }
 
+function isBusinessVideo(file: File) {
+  return /\.(mp4|mov|webm)$/i.test(file.name) && file.size > 0 && file.size <= TTO_MAX_BYTES
+}
+
+async function completeBusinessVideoUpload(file: File, session: Awaited<ReturnType<typeof TkBusinessPublishCenterApi.createTtoUpload>>,
+  signal: AbortSignal, report: (bytes: number) => void = () => {}) {
+  signal.throwIfAborted()
+  if (session.url) return session
+  await uploadTtoParts(file, session.uploadedParts, async (part, body, progress) => {
+    const url = await TkBusinessPublishCenterApi.signTtoPart(session.id, part)
+    await putTtoPart(url, body, progress, signal)
+  }, report, signal)
+  signal.throwIfAborted()
+  return TkBusinessPublishCenterApi.completeTtoUpload(session.id)
+}
+
 async function uploadTtoVideo(option: { file: File }) {
   const selected = accountId.value
   if (!selected || ttoUploading.value || ttoSubmitting.value) return
-  if (!/\.(mp4|mov|webm)$/i.test(option.file.name) || option.file.size < 1 || option.file.size > TTO_MAX_BYTES) {
-    message.warning('请选择不超过 500 MB 的 MP4、MOV 或 WebM 视频')
+  if (!isBusinessVideo(option.file)) {
+    message.warning('请选择不超过 1 GB 的 MP4、MOV 或 WebM 视频')
     return
   }
   clearTtoUpload()
@@ -1778,17 +1816,9 @@ async function retryTtoUpload() {
       void TkBusinessPublishCenterApi.cancelTtoUpload(session.id).catch(() => {})
       return
     }
-    let media = session
-    if (!session.url) {
-      await uploadTtoParts(file, session.uploadedParts, async (part, body, report) => {
-        const url = await TkBusinessPublishCenterApi.signTtoPart(session.id, part)
-        await putTtoPart(url, body, report, signal)
-      }, (bytes) => {
-        if (ttoUpload === current) ttoUploadPercent.value = Math.min(99, Math.floor(bytes * 100 / file.size))
-      }, signal)
-      signal.throwIfAborted()
-      media = await TkBusinessPublishCenterApi.completeTtoUpload(session.id)
-    }
+    const media = await completeBusinessVideoUpload(file, session, signal, (bytes) => {
+      if (ttoUpload === current) ttoUploadPercent.value = Math.min(99, Math.floor(bytes * 100 / file.size))
+    })
     if (ttoUpload === current) {
       ttoUploadedUrl.value = media.url || ''
       ttoUploadPercent.value = 100
@@ -1905,6 +1935,7 @@ const ttoHistoryTimer = window.setInterval(() => {
 }, 30000)
 
 onUnmounted(() => {
+  businessVideoUpload?.abort()
   clearTtoUpload()
   window.clearInterval(ttoHistoryTimer)
   window.removeEventListener('message', onAuthMessage)

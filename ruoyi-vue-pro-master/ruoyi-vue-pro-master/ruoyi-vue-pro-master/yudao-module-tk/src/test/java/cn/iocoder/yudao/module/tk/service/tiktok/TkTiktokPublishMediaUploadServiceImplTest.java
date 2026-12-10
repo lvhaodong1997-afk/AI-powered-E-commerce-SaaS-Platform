@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.tk.controller.admin.upload.vo.TkUploadSessionResp
 import cn.iocoder.yudao.module.tk.controller.admin.upload.vo.TkUploadSessionStatusRespVO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokPublishMediaDO;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokPublishMediaMapper;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.tk.framework.config.TkGenerationProperties;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
@@ -19,6 +20,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+
+import static cn.iocoder.yudao.module.tk.enums.ErrorCodeConstants.TK_UPLOAD_FILE_TOO_LARGE;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -66,7 +69,10 @@ class TkTiktokPublishMediaUploadServiceImplTest {
         ReflectionTestUtils.setField(oss, "generationProperties", properties);
         ReflectionTestUtils.setField(service, "ossObjectStorageService", oss);
 
-        TkUploadSessionRespVO session = service.createSession("demo.mp4", 8L, "video/mp4");
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> service.createSession("demo.mp4", 2_000_000_001L, "video/mp4"));
+        assertEquals(TK_UPLOAD_FILE_TOO_LARGE.getCode(), error.getCode());
+        TkUploadSessionRespVO session = service.createSession("demo.mp4", 2_000_000_000L, "video/mp4");
 
         assertEquals("oss", session.getUploadMode());
         assertNotNull(session.getUploadUrl());

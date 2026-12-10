@@ -1,5 +1,5 @@
 export const TTO_PART_BYTES = 64 * 1024 * 1024
-export const TTO_MAX_BYTES = 500_000_000
+export const TTO_MAX_BYTES = 1_000_000_000
 
 /**
  * @param {Blob} file

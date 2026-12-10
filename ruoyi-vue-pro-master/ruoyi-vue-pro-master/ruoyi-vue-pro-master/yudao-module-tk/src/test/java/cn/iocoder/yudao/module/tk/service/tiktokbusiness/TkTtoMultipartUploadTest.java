@@ -52,7 +52,8 @@ class TkTtoMultipartUploadTest {
     @Test
     void enforcesVideoSizeLimit() {
         assertEquals(8, TkTtoMultipartUpload.partCount(500_000_000));
-        assertThrows(IllegalArgumentException.class, () -> TkTtoMultipartUpload.partCount(500_000_001));
+        assertEquals(15, TkTtoMultipartUpload.partCount(1_000_000_000L));
+        assertThrows(IllegalArgumentException.class, () -> TkTtoMultipartUpload.partCount(1_000_000_001L));
         assertThrows(IllegalArgumentException.class, () -> TkTtoMultipartUpload.partCount(0));
     }
 

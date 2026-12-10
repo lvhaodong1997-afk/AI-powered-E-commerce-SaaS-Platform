@@ -77,6 +77,22 @@ class TkOpenTiktokMediaServiceTest {
     }
 
     @Test
+    void createsVideoUploadAtTwoGbButRejectsOneByteMore() {
+        TkGenerationProperties properties = new TkGenerationProperties();
+        properties.getUpload().setStorageType("local");
+        TkOpenTiktokMediaMapper mapper = mock(TkOpenTiktokMediaMapper.class);
+        TkOpenTiktokMediaService service = new TkOpenTiktokMediaService(mapper, null, properties, null);
+        TkOpenApiContext.set(new TkOpenApiPrincipal("client_b", "B", "media"), "req-size");
+
+        assertNotNull(service.create("video.mp4", 2_000_000_000L, "video/mp4", null).getUploadId());
+        TkOpenApiException error = assertThrows(TkOpenApiException.class,
+                () -> service.create("video.mp4", 2_000_000_001L, "video/mp4", null));
+        assertEquals("MEDIA_FILE_TOO_LARGE", error.getCode());
+        verify(mapper, times(1)).insert(any(TkOpenTiktokMediaDO.class));
+        assertEquals(1_000_000_000L, properties.getUpload().getMaxFileSizeBytes());
+    }
+
+    @Test
     void shouldRejectInvalidContentTypeAndSha256() {
         TkOpenTiktokMediaService service = new TkOpenTiktokMediaService(mock(TkOpenTiktokMediaMapper.class),
                 null, new TkGenerationProperties(), mock(TkOssObjectStorageClient.class));

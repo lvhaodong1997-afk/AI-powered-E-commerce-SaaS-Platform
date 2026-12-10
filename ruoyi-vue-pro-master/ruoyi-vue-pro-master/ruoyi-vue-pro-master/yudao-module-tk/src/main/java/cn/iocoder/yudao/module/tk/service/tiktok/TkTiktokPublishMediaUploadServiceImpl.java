@@ -434,8 +434,7 @@ public class TkTiktokPublishMediaUploadServiceImpl implements TkTiktokPublishMed
     }
 
     private long getMaxFileSize() {
-        Long size = generationProperties.getUpload().getMaxFileSizeBytes();
-        return size == null || size <= 0 ? 1_000_000_000L : size;
+        return TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES;
     }
 
     private Set<Integer> uploadedChunks(String uploadId, int totalChunks) {

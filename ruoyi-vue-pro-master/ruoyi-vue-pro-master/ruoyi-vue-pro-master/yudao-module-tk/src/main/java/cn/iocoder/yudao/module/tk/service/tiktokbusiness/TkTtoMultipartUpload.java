@@ -276,7 +276,7 @@ public class TkTtoMultipartUpload {
     }
 
     static int partCount(long size) {
-        if (size < 1 || size > TkBusinessVideoParts.LIMIT) throw new IllegalArgumentException("请选择不超过 500 MB 的视频");
+        if (size < 1 || size > TkBusinessVideoParts.LIMIT) throw new IllegalArgumentException("请选择不超过 1 GB 的视频");
         return (int) ((size + TkBusinessVideoParts.CHUNK - 1) / TkBusinessVideoParts.CHUNK);
     }
 

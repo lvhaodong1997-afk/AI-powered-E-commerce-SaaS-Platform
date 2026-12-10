@@ -162,7 +162,7 @@ const session = await callOpenApi('POST', '/admin-api/tk/open/v1/tiktok/auth/ses
 
 ## 5. 上传本地视频
 
-1. 签名调用 `POST /media/uploads`，传 `fileName`、`fileSize`，可选 `contentType`、完整文件 `sha256`。文件扩展名允许 mp4/mov/webm，大小需大于 0 且不超过 1,000,000,000 字节。
+1. 签名调用 `POST /media/uploads`，传 `fileName`、`fileSize`，可选 `contentType`、完整文件 `sha256`。文件扩展名允许 mp4/mov/webm，大小需大于 0 且不超过 2,000,000,000 字节（2 GB）。
 2. 读取 `uploadMode`，由服务端选择，调用方不能指定。
 3. `OSS` 模式：向返回的 `uploadUrl` 提交 multipart 表单，包含 `key=objectKey`、`policy=fields.policy`、`OSSAccessKeyId=fields.ossAccessKeyId`、`Signature=fields.signature`、视频 `file`；如有摘要再提交 `x-oss-meta-sha256`。此存储请求不带平台 HMAC 或账号 Token。
 4. `LOCAL` 模式：按返回的 `chunkSize` 和 `totalChunks`，调用 `PUT /media/uploads/{uploadId}/chunks/{chunkIndex}`，`Content-Type: application/octet-stream`，对实际分片字节签名；索引从 **0** 开始，除最后一片外每片长度严格等于 `chunkSize`。

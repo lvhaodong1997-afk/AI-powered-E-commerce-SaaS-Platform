@@ -211,7 +211,7 @@ public class TkTiktokBusinessCenterServiceImpl implements TkTiktokBusinessCenter
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID, ex.getMessage());
         }
         boolean image = mime.startsWith("image/");
-        long maxBytes = image ? 20_000_000L : 1_000_000_000L;
+        long maxBytes = image ? 20_000_000L : TkBusinessVideoParts.LIMIT;
         if (file.getSize() > maxBytes) {
             throw exception(TK_TIKTOK_BUSINESS_CENTER_PARAM_INVALID,
                     image ? "请选择不超过 20MB 的图片" : "请选择不超过 1GB 的视频");

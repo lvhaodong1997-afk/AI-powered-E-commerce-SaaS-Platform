@@ -2216,7 +2216,7 @@ public class TkOpenTiktokPublishService {
     private static class UploadSource {
         private static final long MAX_SINGLE_CHUNK_SIZE = 64_000_000L;
         private static final long DEFAULT_CHUNK_SIZE = 32_000_000L;
-        private static final long MAX_VIDEO_SIZE = 4_000_000_000L;
+        private static final long MAX_VIDEO_SIZE = TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES;
 
         private final boolean pullFromUrl; private final Path file; private final boolean temporary;
         private String pullUrl;

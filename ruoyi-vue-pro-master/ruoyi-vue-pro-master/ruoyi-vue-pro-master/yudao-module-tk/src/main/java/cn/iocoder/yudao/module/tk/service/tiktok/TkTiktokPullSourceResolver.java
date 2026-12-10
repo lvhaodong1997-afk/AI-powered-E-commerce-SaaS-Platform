@@ -38,7 +38,7 @@ public class TkTiktokPullSourceResolver {
     private static final String PROVIDER = "TIKTOK";
     private static final String ORIGIN = "tk-video-create.oss-cn-beijing.aliyuncs.com";
     private static final String BASE = "https://tkpublish.fnn.net.cn";
-    private static final long MAX_SIZE = 4_000_000_000L;
+    private static final long MAX_SIZE = TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES;
     public static final long MIN_PULL_VALIDITY_SECONDS = 3600;
     private static final Pattern CONTENT_RANGE = Pattern.compile("bytes 0-0/([0-9]+)");
     private static final ScheduledExecutorService PREFLIGHT_DEADLINE = Executors.newSingleThreadScheduledExecutor(r -> {

@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class TkTiktokMediaTransfer {
 
+    public static final long CONTENT_POSTING_VIDEO_MAX_BYTES = 2_000_000_000L;
     private static final long MAX_VIDEO_BYTES = 4_000_000_000L;
     private static final int MAX_JSON_BYTES = 4 * 1024 * 1024;
     private static final String PROPERTY_PREFIX = "tk.tiktok.media-transfer.";

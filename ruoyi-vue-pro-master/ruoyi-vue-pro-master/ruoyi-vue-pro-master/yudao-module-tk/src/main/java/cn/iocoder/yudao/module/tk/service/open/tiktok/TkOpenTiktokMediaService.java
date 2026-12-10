@@ -475,8 +475,7 @@ public class TkOpenTiktokMediaService {
     }
 
     private long maxFileSize() {
-        Long value = properties.getUpload().getMaxFileSizeBytes();
-        return value == null || value <= 0 ? 1_000_000_000L : value;
+        return TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES;
     }
 
     private void validateFile(String fileName, Long fileSize, String contentType, String sha256) {

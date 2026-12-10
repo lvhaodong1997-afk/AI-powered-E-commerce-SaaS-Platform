@@ -27,14 +27,14 @@ class TkBusinessDirectVideoTest {
 
     @Test
     void acceptsOnlyBoundedHttpsVideoObjectsWithoutQueriesOrAmbiguousPaths() {
-        assertEquals(URL, TkBusinessOpenService.directVideoUrl(URL, 500_000_000L).toASCIIString());
+        assertEquals(URL, TkBusinessOpenService.directVideoUrl(URL, 1_000_000_000L).toASCIIString());
         for (String invalid : new String[] {URL + "?signature=abc", URL + "#part",
                 URL.replace("https:", "http:"), URL.replace(".net.cn/", ".net.cn.evil.test/"),
                 URL.replace("/TK/", "/TK/%2e%2e/"), URL.replace("/TK/", "/private/"),
                 URL.replace(".net.cn/", ".net.cn:443/"), URL.replace(".mp4", ".jpg")}) {
             assertThrows(TkOpenApiException.class, () -> TkBusinessOpenService.directVideoUrl(invalid, 200));
         }
-        assertThrows(TkOpenApiException.class, () -> TkBusinessOpenService.directVideoUrl(URL, 500_000_001L));
+        assertThrows(TkOpenApiException.class, () -> TkBusinessOpenService.directVideoUrl(URL, 1_000_000_001L));
         assertThrows(TkOpenApiException.class, () -> TkBusinessOpenService.directVideoUrl(URL, 0));
     }
 

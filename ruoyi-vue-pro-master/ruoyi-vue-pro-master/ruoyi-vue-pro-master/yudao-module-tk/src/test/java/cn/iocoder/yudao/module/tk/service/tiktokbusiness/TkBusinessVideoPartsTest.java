@@ -16,13 +16,15 @@ class TkBusinessVideoPartsTest {
     @TempDir Path dir;
 
     @Test void exactLimitAndFinalPart() {
-        assertDoesNotThrow(() -> TkBusinessVideoParts.validateSize(500_000_000));
-        assertThrows(TkOpenApiException.class, () -> TkBusinessVideoParts.validateSize(500_000_001));
+        assertDoesNotThrow(() -> TkBusinessVideoParts.validateSize(1_000_000_000));
+        assertThrows(TkOpenApiException.class, () -> TkBusinessVideoParts.validateSize(1_000_000_001));
         assertThrows(TkOpenApiException.class, () -> TkBusinessVideoParts.validateSize(0));
         assertEquals(8, TkBusinessVideoParts.count(500_000_000));
         assertEquals(67_108_864, TkBusinessVideoParts.length(500_000_000, 0));
         assertEquals(30_237_952, TkBusinessVideoParts.length(500_000_000, 7));
-        assertThrows(TkOpenApiException.class, () -> TkBusinessVideoParts.length(500_000_000, 8));
+        assertEquals(15, TkBusinessVideoParts.count(1_000_000_000));
+        assertEquals(60_475_904, TkBusinessVideoParts.length(1_000_000_000, 14));
+        assertThrows(TkOpenApiException.class, () -> TkBusinessVideoParts.length(1_000_000_000, 15));
     }
 
     @Test void validatesMp4BoundsAtExactLimitWithoutLoadingIt() throws Exception {

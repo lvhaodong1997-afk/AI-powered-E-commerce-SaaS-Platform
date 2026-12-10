@@ -79,7 +79,7 @@ public class TkBusinessVideoUploadService {
             Path dir = directory(upload.id);
             try {
                 Files.createDirectories(dir);
-                if (Files.getFileStore(dir).getUsableSpace() < CHUNK + 1_100_000_000L) throw storage();
+                if (Files.getFileStore(dir).getUsableSpace() < CHUNK + upload.size + 600_000_000L) throw storage();
                 write(dir, index, input, expected, hash);
                 return view(upload);
             } catch (IOException ex) { throw storage(); }
@@ -94,6 +94,7 @@ public class TkBusinessVideoUploadService {
             Path dir = directory(upload.id), file = dir.resolve("assembled.mp4");
             String suffix = upload.id.substring("bizupload_".length()), media = "bizmedia_" + suffix;
             try {
+                if (Files.getFileStore(dir).getUsableSpace() < upload.size + 600_000_000L) throw storage();
                 assemble(dir, upload.size, file);
                 videoInspector.requireVideoTrack(file);
                 String url = business.archiveVideo(c, new DiskVideo(file, upload.size), suffix);

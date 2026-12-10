@@ -34,7 +34,7 @@ import static cn.iocoder.yudao.module.tk.enums.ErrorCodeConstants.*;
 @Service
 @Validated
 public class TkTiktokPublishMediaServiceImpl implements TkTiktokPublishMediaService {
-    private static final long MAX_SIZE = 1_000_000_000L;
+    private static final long MAX_SIZE = TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES;
     private static final String[] EXTENSIONS = {"mp4", "mov", "webm"};
     @Resource private TkTiktokPublishMediaMapper mediaMapper;
     @Resource private TkLocalUploadStorageService storageService;

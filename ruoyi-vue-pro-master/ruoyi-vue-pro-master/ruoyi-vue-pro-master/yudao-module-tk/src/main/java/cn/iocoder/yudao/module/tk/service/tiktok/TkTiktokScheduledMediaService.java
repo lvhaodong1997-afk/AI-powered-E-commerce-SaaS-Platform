@@ -2,15 +2,12 @@ package cn.iocoder.yudao.module.tk.service.tiktok;
 
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.http.HttpRequest;
-import cn.hutool.http.HttpResponse;
 import cn.iocoder.yudao.module.tk.framework.config.TkGenerationProperties;
 import cn.iocoder.yudao.module.tk.service.upload.TkLocalUploadStorageService;
 import cn.iocoder.yudao.module.tk.service.upload.TkOssObjectStorageClient.ObjectMetadata;
 import cn.iocoder.yudao.module.tk.service.upload.TkOssObjectStorageService;
 import org.springframework.stereotype.Service;
 
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -22,8 +19,6 @@ import java.util.UUID;
 
 @Service
 public class TkTiktokScheduledMediaService {
-
-    private static final int DOWNLOAD_TIMEOUT_MILLIS = 10 * 60 * 1000;
 
     private final TkGenerationProperties generationProperties;
     private final TkLocalUploadStorageService localStorageService;
@@ -54,6 +49,9 @@ public class TkTiktokScheduledMediaService {
             Files.deleteIfExists(partial);
             Optional<Path> local = localStorageService.resolveLocalPath(sourceUrl);
             if (local.isPresent() && Files.isRegularFile(local.get())) {
+                if (Files.size(local.get()) > maxFileSizeBytes()) {
+                    throw new IllegalArgumentException("TikTok 发布视频不能超过 2 GB");
+                }
                 Files.copy(local.get(), partial, StandardCopyOption.REPLACE_EXISTING);
             } else if (ossObjectStorageService.isOwnedObjectUrl(sourceUrl)) {
                 downloadOwnedOss(tenantId, companyId, sourceUrl, partial);
@@ -96,8 +94,7 @@ public class TkTiktokScheduledMediaService {
     }
 
     private long maxFileSizeBytes() {
-        Long configured = generationProperties.getUpload().getMaxFileSizeBytes();
-        return configured == null || configured <= 0L ? 1_000_000_000L : configured;
+        return TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES;
     }
 
     public Path resolve(String storedPath) {
@@ -138,18 +135,7 @@ public class TkTiktokScheduledMediaService {
                 && !StrUtil.startWithIgnoreCase(sourceUrl, "https://")) {
             throw new IllegalArgumentException("定时发布素材不是可读取的本地文件或公网地址");
         }
-        try (HttpResponse response = HttpRequest.get(sourceUrl).timeout(DOWNLOAD_TIMEOUT_MILLIS).execute()) {
-            if (!response.isOk()) {
-                throw new IllegalStateException("下载定时发布素材失败，HTTP " + response.getStatus());
-            }
-            try (InputStream input = response.bodyStream()) {
-                Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-            String contentLength = response.header("Content-Length");
-            if (StrUtil.isNotBlank(contentLength) && Long.parseLong(contentLength) != Files.size(target)) {
-                throw new IllegalStateException("定时发布素材大小校验失败");
-            }
-        }
+        TkTiktokMediaTransfer.download(sourceUrl, target, maxFileSizeBytes());
     }
 
     private Path getRootDir() {

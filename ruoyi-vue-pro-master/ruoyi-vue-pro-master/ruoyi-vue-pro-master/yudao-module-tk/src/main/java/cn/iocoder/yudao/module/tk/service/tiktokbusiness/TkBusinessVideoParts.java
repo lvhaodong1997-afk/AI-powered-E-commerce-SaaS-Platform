@@ -15,11 +15,11 @@ import java.security.NoSuchAlgorithmException;
 import java.util.List;
 
 final class TkBusinessVideoParts {
-    static final long LIMIT = 500_000_000;
+    static final long LIMIT = 1_000_000_000L;
     static final int CHUNK = 64 * 1024 * 1024;
 
     static void validateSize(long size) {
-        if (size <= 0 || size > LIMIT) throw invalid("MP4 must be between 1 and 500000000 bytes");
+        if (size <= 0 || size > LIMIT) throw invalid("MP4 must be between 1 and " + LIMIT + " bytes");
     }
 
     static int count(long size) { return (int) ((size + CHUNK - 1) / CHUNK); }

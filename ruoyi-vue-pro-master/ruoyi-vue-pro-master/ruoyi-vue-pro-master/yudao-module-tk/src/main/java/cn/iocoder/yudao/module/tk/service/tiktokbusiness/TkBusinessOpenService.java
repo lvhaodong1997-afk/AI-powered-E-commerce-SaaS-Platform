@@ -105,7 +105,7 @@ public class TkBusinessOpenService {
         try { url = URI.create(value == null ? "" : value); }
         catch (IllegalArgumentException ex) { throw invalid("Invalid direct video URL"); }
         String path = url.getPath();
-        if (value == null || value.length() > 2048 || fileSize < 1 || fileSize > 500_000_000L
+        if (value == null || value.length() > 2048 || fileSize < 1 || fileSize > TkBusinessVideoParts.LIMIT
                 || !"https".equals(url.getScheme()) || !"tkpublish.fnn.net.cn".equals(url.getRawAuthority())
                 || url.getRawQuery() != null || url.getRawFragment() != null || path == null
                 || !path.startsWith("/TK/") || !path.toLowerCase(Locale.ROOT).endsWith(".mp4")
@@ -126,7 +126,7 @@ public class TkBusinessOpenService {
             connection.setRequestMethod("HEAD");
             if (connection.getResponseCode() == 200) {
                 long length = connection.getContentLengthLong();
-                if (length > 0 && length <= 500_000_000L && (size == 0 || length == size)
+                if (length > 0 && length <= TkBusinessVideoParts.LIMIT && (size == 0 || length == size)
                         && "video/mp4".equalsIgnoreCase(connection.getContentType())) return;
             }
         } catch (IOException ignored) {

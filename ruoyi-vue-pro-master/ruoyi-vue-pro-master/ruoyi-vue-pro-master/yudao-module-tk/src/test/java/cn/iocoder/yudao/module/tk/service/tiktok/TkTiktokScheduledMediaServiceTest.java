@@ -107,7 +107,7 @@ class TkTiktokScheduledMediaServiceTest {
             assertTrue(destination.getFileName().toString().endsWith(".part"));
             Files.write(destination, content);
             return null;
-        }).when(ossStorage).downloadToFile(eq(objectKey), any(Path.class), eq(identity), eq(1_000_000_000L));
+        }).when(ossStorage).downloadToFile(eq(objectKey), any(Path.class), eq(identity), eq(2_000_000_000L));
 
         Path persisted = Paths.get(service.persist(8L, 20L, url, 40L, "video/mp4"));
 
@@ -115,7 +115,7 @@ class TkTiktokScheduledMediaServiceTest {
         assertArrayEquals(content, Files.readAllBytes(persisted));
         assertFalse(Files.exists(Paths.get(persisted + ".part")));
         verify(ossStorage).requireOwnedObjectKey(url, 8L, 20L);
-        verify(ossStorage).downloadToFile(eq(objectKey), any(Path.class), eq(identity), eq(1_000_000_000L));
+        verify(ossStorage).downloadToFile(eq(objectKey), any(Path.class), eq(identity), eq(2_000_000_000L));
         verify(ossStorage, org.mockito.Mockito.times(2)).headObject(objectKey);
     }
 
@@ -138,7 +138,7 @@ class TkTiktokScheduledMediaServiceTest {
         doAnswer(invocation -> {
             Files.write(invocation.getArgument(1), content);
             return null;
-        }).when(ossStorage).downloadToFile(eq(objectKey), any(Path.class), eq(before), eq(1_000_000_000L));
+        }).when(ossStorage).downloadToFile(eq(objectKey), any(Path.class), eq(before), eq(2_000_000_000L));
 
         assertThrows(IllegalStateException.class,
                 () -> service.persist(8L, 20L, url, 40L, "video/mp4"));

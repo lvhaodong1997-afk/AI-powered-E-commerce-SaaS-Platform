@@ -3,8 +3,6 @@ package cn.iocoder.yudao.module.tk.service.tiktok;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
-import cn.hutool.http.HttpRequest;
-import cn.hutool.http.HttpResponse;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.common.util.string.StrUtils;
@@ -29,11 +27,9 @@ import org.springframework.validation.annotation.Validated;
 
 import javax.annotation.PreDestroy;
 import javax.annotation.Resource;
-import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -78,7 +74,6 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
     private static final int MAX_LINK_CAPTURE_RETRIES = 30;
     private static final String SOURCE_GENERATED = "GENERATED";
     private static final String SOURCE_UPLOADED = "UPLOADED";
-    private static final int DOWNLOAD_TIMEOUT_MILLIS = 10 * 60 * 1000;
     private static final long STATUS_SYNC_INTERVAL_MINUTES = 2L;
     private static final long PENDING_RECOVERY_DELAY_MINUTES = 1L;
 
@@ -1832,19 +1827,10 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
             throw new IllegalStateException("输出视频不是公网 HTTPS，且服务端无法读取本地相对地址：" + outputUrl);
         }
         Path tempFile = null;
-        try (HttpResponse response = HttpRequest.get(outputUrl).timeout(DOWNLOAD_TIMEOUT_MILLIS).execute()) {
-            if (!response.isOk()) {
-                throw new IllegalStateException("服务端下载输出视频失败，HTTP " + response.getStatus());
-            }
+        try {
             tempFile = Files.createTempFile("tk-tiktok-publish-", extensionForMime(contentType, outputUrl));
-            try (InputStream inputStream = response.bodyStream()) {
-                Files.copy(inputStream, tempFile, StandardCopyOption.REPLACE_EXISTING);
-            }
+            TkTiktokMediaTransfer.download(outputUrl, tempFile, TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES);
             long videoSize = Files.size(tempFile);
-            String responseLength = response.header("Content-Length");
-            if (StrUtil.isNotBlank(responseLength) && Long.parseLong(responseLength) != videoSize) {
-                throw new IllegalStateException("服务端下载输出视频大小校验失败");
-            }
             return UploadSource.fileUpload(tempFile, videoSize, normalizeVideoMimeType(contentType, outputUrl));
         } catch (Exception ex) {
             if (tempFile != null) {
@@ -1946,6 +1932,9 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
         }
 
         private static UploadSource persistentFileUpload(Path videoFile, long videoSize, String mimeType) {
+            if (videoSize > TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES) {
+                throw new IllegalArgumentException("TikTok 发布视频不能超过 2 GB");
+            }
             TkTiktokUploadPlanner.UploadPlan plan = TkTiktokUploadPlanner.plan(videoSize);
             return new UploadSource(false, videoFile, videoSize, plan.getChunkSize(),
                     plan.getTotalChunkCount(), mimeType, false);

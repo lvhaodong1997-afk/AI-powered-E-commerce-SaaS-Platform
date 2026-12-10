@@ -14,7 +14,7 @@
 2. `POST /auth/sessions` 发送 `kind: ORGANIC` 或 `kind: BRAND_TCM`，获得 `sessionId`、`authorizeUrl`、`state`、`expiresAt`（UTC ISO 8601）。只用 `authorizeUrl` 本地生成二维码，并保留“在浏览器打开”入口。不要把链接发送给第三方制码网站，也不要写入日志。
 3. 用户用手机扫码并在 TikTok 官方页面确认。TikTok 回调 TK；即映签名调用 `GET /auth/sessions/{id}`，等待 `SUCCESS`、`FAILED` 或 `EXPIRED`。建议每 3 至 5 秒查询，终态或到期停止；过期时创建新会话。用户扫码本身不是授权成功。
 4. `ORGANIC` 成功返回 `connectionId`，直接用于该客户端名下的视频、图文及其他商务接口；`BRAND_TCM` 成功返回 `brandConnectionId`，通过查询参数传给 `GET /connections/{id}/tto/campaigns`（必传）或 `tto/prerequisites`（可选）。无需 TK 人工绑号。即映需自行校验当前用户能操作的会话和连接，不应把整个 API 客户端的账号列表直接暴露给所有用户。
-5. 下方 v1 表中的路径、权限及请求体，v2 仍可按相同方式使用，但不传 `workspaceId`。历史 v1 任务按旧路径查询，不会自动迁移或重新发布。v2 使用外部素材的 `mediaId`；依赖 TK 内部成片分配的能力不作为即映接入前置条件。旧签名直传仍限制单文件 8 MiB，商务 v2 视频分片支持 500 MB。
+5. 下方 v1 表中的路径、权限及请求体，v2 仍可按相同方式使用，但不传 `workspaceId`。历史 v1 任务按旧路径查询，不会自动迁移或重新发布。v2 使用外部素材的 `mediaId`；依赖 TK 内部成片分配的能力不作为即映接入前置条件。旧签名直传仍限制单文件 8 MiB，商务 v2 视频分片支持 1 GB。
 
 ### v2 TikTok One 加入状态
 
@@ -26,11 +26,11 @@
 
 ### v2 商务视频分片上传
 
-单个 MP4 最大 **500,000,000 字节**。每片 **64 MiB（67,108,864 字节）**，末片按文件剩余字节数发送。满 500 MB 一共 8 片，末片 30,237,952 字节。原视频、图文和评论图片直传接口的大小限制不变。以下接口均使用 `tiktok-business.publish` HMAC，不传工作区或租户；路径基址为 `/admin-api/tk/open/v2/tiktok-business`。
+单个 MP4 最大 **1,000,000,000 字节（1 GB）**。每片 **64 MiB（67,108,864 字节）**，末片按文件剩余字节数发送。满 1 GB 一共 15 片，末片 60,475,904 字节。原视频、图文和评论图片直传接口的大小限制不变。以下接口均使用 `tiktok-business.publish` HMAC，不传工作区或租户；路径基址为 `/admin-api/tk/open/v2/tiktok-business`。
 
 | 方法和路径 | 请求及用途 |
 | --- | --- |
-| `POST /video-uploads/{connection}/{key}` | `{"fileSize":500000000}`。`connection` 为授权的 `connectionId`；`key` 为客户端生成并保留的 64 位小写十六进制上传键，同一连接下一个键绑定一个文件大小。返回 `uploadId`、`state`、`fileSize`、`chunkSize`、`totalChunks`、`uploadedChunks`、`mediaId`、`expiresAt`。后续路径使用原 `key`，不是 `uploadId`。 |
+| `POST /video-uploads/{connection}/{key}` | `{"fileSize":1000000000}`。`connection` 为授权的 `connectionId`；`key` 为客户端生成并保留的 64 位小写十六进制上传键，同一连接下一个键绑定一个文件大小。返回 `uploadId`、`state`、`fileSize`、`chunkSize`、`totalChunks`、`uploadedChunks`、`mediaId`、`expiresAt`。后续路径使用原 `key`，不是 `uploadId`。 |
 | `GET /video-uploads/{connection}/{key}` | 空请求体。查询 `uploadedChunks`（从 0 开始）或已完成的 `mediaId`。 |
 | `PUT /video-uploads/{connection}/{key}/chunks/{index}` | `application/octet-stream` 原始字节，同时发送 `X-TK-Content-SHA256`（该片实际字节的 64 位小写 SHA-256）。签名原文最后一行仍为请求体 SHA-256。TK 流式核对正文与该摘要，同一片可用相同内容重试，内容冲突返回 409。 |
 | `POST /video-uploads/{connection}/{key}/complete` | 空请求体。TK 校验分片、总长度和 MP4 容器，归档后返回 `READY` 和连接专属 `mediaId`。重复完成返回原媒体 ID。超时先查询状态；未完成可用同一键重试。 |
@@ -44,8 +44,8 @@
 
 | 场景 | 方法与请求 | 结果 |
 | --- | --- | --- |
-| 只登记素材 | `POST /media/{connectionId}/video-url`，JSON `{"url":"https://tkpublish.fnn.net.cn/TK/example.mp4","fileSize":12345678}` | 仅接受该已验证发布域的 `/TK/` MP4，不带查询或片段。TK 检查可读性、`video/mp4` 和实际字节数（1 至 500,000,000，须与请求一致）。`code=0` 返回 `data.mediaId`、`data.mediaType=VIDEO`，同一连接与 URL 重试返回同一 `mediaId`；不发帖。 |
-| 用户确认后提交任务 | `POST /publish/tasks`，例如 `{"connectionId":"bizconn_0123456789abcdef0123456789abcdef","operation":"PUBLISH","mediaType":"VIDEO","ossVideoUrl":"https://<配置的OSS源站>/TK/example.mp4","idempotencyKey":"order-video-1"}` | v2 专用。传已配置的 OSS 源站 HTTPS 地址，TK 去掉查询参数并映射到已验证发布域，检查 MP4 可读且不超过 500 MB。无需 `mediaId` 或 `fileSize`；`ossVideoUrl` 与 `mediaIds`、`generationTaskId`、`verifiedVideoUrl` 互斥。不适用于图文或 `LINK_EXISTING`；发布并挂载仍需 `officialInviteLink`。 |
+| 只登记素材 | `POST /media/{connectionId}/video-url`，JSON `{"url":"https://tkpublish.fnn.net.cn/TK/example.mp4","fileSize":12345678}` | 仅接受该已验证发布域的 `/TK/` MP4，不带查询或片段。TK 检查可读性、`video/mp4` 和实际字节数（1 至 1,000,000,000，须与请求一致）。`code=0` 返回 `data.mediaId`、`data.mediaType=VIDEO`，同一连接与 URL 重试返回同一 `mediaId`；不发帖。 |
+| 用户确认后提交任务 | `POST /publish/tasks`，例如 `{"connectionId":"bizconn_0123456789abcdef0123456789abcdef","operation":"PUBLISH","mediaType":"VIDEO","ossVideoUrl":"https://<配置的OSS源站>/TK/example.mp4","idempotencyKey":"order-video-1"}` | v2 专用。传已配置的 OSS 源站 HTTPS 地址，TK 去掉查询参数并映射到已验证发布域，检查 MP4 可读且不超过 1 GB。无需 `mediaId` 或 `fileSize`；`ossVideoUrl` 与 `mediaIds`、`generationTaskId`、`verifiedVideoUrl` 互斥。不适用于图文或 `LINK_EXISTING`；发布并挂载仍需 `officialInviteLink`。 |
 
 未开通返回 `403 BUSINESS_DIRECT_VIDEO_NOT_ENABLED`；URL 不合规返回 `400 BUSINESS_REQUEST_INVALID`；不可读取或大小、类型不匹配返回 `503 BUSINESS_DIRECT_VIDEO_UNAVAILABLE`。无可登记的 OSS 素材时，可在提交任务前用 64 MiB 分片上传，再按 `mediaIds` 发布。提交任务后超时或返回 `UNKNOWN`，先查询原任务或以同一请求和同一业务幂等键重试，不要换来源或换键再发。每次 HTTP 请求使用新签名 nonce。
 
