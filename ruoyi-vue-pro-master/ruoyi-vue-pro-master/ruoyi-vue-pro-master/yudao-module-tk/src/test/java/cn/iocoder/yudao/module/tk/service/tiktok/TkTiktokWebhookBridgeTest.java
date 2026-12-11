@@ -201,18 +201,61 @@ class TkTiktokWebhookBridgeTest {
 
     @Test
     @SuppressWarnings({"rawtypes", "unchecked"})
-    void externalLookupUsesOnlyExactPublishIdAndDetectsAmbiguity() {
+    void externalLookupUsesChannelAndExactPublishIdAndDetectsAmbiguity() {
         event("post.publish.complete");
         process();
         ArgumentCaptor<Wrapper> query = ArgumentCaptor.forClass(Wrapper.class);
         verify(external).selectList(query.capture());
         String sql = query.getValue().getSqlSegment();
+        assertTrue(sql.contains("channel_id ="));
         assertTrue(sql.contains("publish_id ="));
         assertTrue(sql.contains("BINARY publish_id"), "MySQL default collation is case insensitive");
         assertTrue(sql.endsWith("LIMIT 2"));
         assertFalse(sql.contains("post_id"));
-        assertTrue(((QueryWrapper<?>) query.getValue()).getParamNameValuePairs().values().stream()
-                .allMatch("publish-1"::equals));
+        java.util.Collection<Object> values = ((QueryWrapper<?>) query.getValue()).getParamNameValuePairs().values();
+        assertTrue(values.containsAll(Arrays.asList("A", "publish-1")));
+        assertTrue(values.stream().allMatch(value -> "A".equals(value) || "publish-1".equals(value)));
+    }
+
+    @Test
+    void secondaryCallbackCannotUpdateLegacyConnection() {
+        event("post.publish.complete");
+        event.setChannelId("B");
+        event.setPayloadJson(event.getPayloadJson().replace("app-key", "app-key-b"));
+        detail.setChannelId("B");
+        when(config.getValue("TIKTOK_B", "client-key")).thenReturn("app-key-b");
+
+        process();
+        assertEquals("REJECTED", event.getStatus());
+        verifyNoInteractions(terminal);
+    }
+
+    @Test
+    void secondaryCallbackRequiresItsOwnSignature() throws Exception {
+        event("post.publish.complete");
+        String body = event.getPayloadJson().replace("app-key", "app-key-b");
+        when(config.getValue("TIKTOK_B", "client-key")).thenReturn("app-key-b");
+        when(config.getValue("TIKTOK_B", "client-secret")).thenReturn("secondary-secret");
+        assertThrows(IllegalArgumentException.class, () -> service.receive(body, signed(body, "secret")));
+        verify(events, never()).insert(any(TkTiktokWebhookEventDO.class));
+        when(events.insert(any(TkTiktokWebhookEventDO.class))).thenAnswer(call -> {
+            ((TkTiktokWebhookEventDO) call.getArgument(0)).setId(2L);
+            return 1;
+        });
+
+        service.receive(body, signed(body, "secondary-secret"));
+
+        ArgumentCaptor<TkTiktokWebhookEventDO> saved = ArgumentCaptor.forClass(TkTiktokWebhookEventDO.class);
+        verify(events).insert(saved.capture());
+        assertEquals("B", saved.getValue().getChannelId());
+    }
+
+    private static String signed(String body, String secret) throws Exception {
+        long time = Instant.now().getEpochSecond();
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] digest = mac.doFinal((time + "." + body).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return "t=" + time + ",s=" + cn.hutool.core.util.HexUtil.encodeHexStr(digest);
     }
 
     @Test

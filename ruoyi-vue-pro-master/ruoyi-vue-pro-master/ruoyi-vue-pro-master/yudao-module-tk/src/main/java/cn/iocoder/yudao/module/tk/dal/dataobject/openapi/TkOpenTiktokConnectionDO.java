@@ -26,6 +26,7 @@ public class TkOpenTiktokConnectionDO extends BaseDO {
     private String clientId;
     private String externalAccountId;
     private String openId;
+    private String channelId;
     private String displayName;
     private String username;
     private String avatarUrl;

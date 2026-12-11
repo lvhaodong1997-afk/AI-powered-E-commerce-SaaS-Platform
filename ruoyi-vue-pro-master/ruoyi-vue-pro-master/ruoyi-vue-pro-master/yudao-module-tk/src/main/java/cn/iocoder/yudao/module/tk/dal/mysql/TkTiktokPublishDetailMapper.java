@@ -41,9 +41,15 @@ public interface TkTiktokPublishDetailMapper extends BaseMapperX<TkTiktokPublish
     }
 
     default TkTiktokPublishDetailDO selectByPublishId(String publishId) {
+        return selectByChannelAndPublishId("A", publishId);
+    }
+
+    default TkTiktokPublishDetailDO selectByChannelAndPublishId(String channel, String publishId) {
         return selectOne(new LambdaQueryWrapperX<TkTiktokPublishDetailDO>()
+                .eq(TkTiktokPublishDetailDO::getChannelId, channel)
                 .eq(TkTiktokPublishDetailDO::getPublishId, publishId)
-                .last("LIMIT 1"));
+                .apply("BINARY publish_id = {0}", publishId)
+                .last("LIMIT 2"));
     }
 
     default TkTiktokPublishDetailDO selectLatestRegisteredTargetByGenerationTaskId(Long generationTaskId) {

@@ -16,6 +16,9 @@ public interface TkOpenPublishPlatformAdapter {
     default String applicationKey() {
         return platform();
     }
+    default TkOpenPublishPlatformAdapter forSecondaryApplication() {
+        throw new IllegalStateException("Secondary application is not configured");
+    }
     boolean isConfigured();
     String buildAuthorizeUrl(String state, String redirectUri);
     OAuthTokenResult exchangeCode(String code, String redirectUri);

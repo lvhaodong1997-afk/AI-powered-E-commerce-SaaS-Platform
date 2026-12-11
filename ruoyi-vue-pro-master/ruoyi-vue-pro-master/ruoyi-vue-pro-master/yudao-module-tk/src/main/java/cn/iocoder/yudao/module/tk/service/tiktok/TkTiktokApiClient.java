@@ -54,42 +54,70 @@ public class TkTiktokApiClient {
     private TkApiKeyConfigService configService;
 
     private final TkTiktokMediaTransfer mediaTransfer;
+    private final String provider;
 
     public TkTiktokApiClient() {
         this(new TkTiktokMediaTransfer());
     }
 
     public TkTiktokApiClient(TkTiktokMediaTransfer mediaTransfer) {
+        this(mediaTransfer, PROVIDER);
+    }
+
+    private TkTiktokApiClient(TkTiktokMediaTransfer mediaTransfer, String provider) {
         this.mediaTransfer = java.util.Objects.requireNonNull(mediaTransfer);
+        this.provider = provider;
+    }
+
+    public TkTiktokApiClient forChannel(String channel) {
+        String selected = TkTiktokChannelService.A.equals(TkTiktokChannelService.stored(channel))
+                ? PROVIDER : TkTiktokChannelService.B_PROVIDER;
+        if (selected.equals(provider)) {
+            return this;
+        }
+        TkTiktokApiClient client = new TkTiktokApiClient(mediaTransfer, selected);
+        client.configService = configService;
+        return client;
     }
 
     public boolean isConfigured() {
-        return StrUtil.isAllNotBlank(getClientKey(), getClientSecret());
+        String key = getClientKey();
+        String secret = getClientSecret();
+        return StrUtil.isAllNotBlank(key, secret) && (PROVIDER.equals(provider)
+                || (!key.equals(TkTiktokChannelService.globalConfig(configService, PROVIDER, "client-key"))
+                && !secret.equals(TkTiktokChannelService.globalConfig(configService, PROVIDER, "client-secret"))));
+    }
+
+    private String config(String key) {
+        return PROVIDER.equals(provider) ? configService.getValue(provider, key)
+                : TkTiktokChannelService.globalConfig(configService, provider, key);
     }
 
     public String getClientKey() {
-        return configService.getValue(PROVIDER, "client-key");
+        return config("client-key");
     }
 
     public String getClientSecret() {
-        return configService.getValue(PROVIDER, "client-secret");
+        return config("client-secret");
     }
 
     public String getRedirectUri() {
-        return configService.getValue(PROVIDER, "redirect-uri");
+        return config("redirect-uri");
     }
 
     public String getDefaultScopes() {
-        return configService.getValueOrDefault(PROVIDER, "default-scopes",
-                "user.info.basic,user.info.profile,user.info.stats,video.publish,video.upload,video.list");
+        String defaultScopes = "user.info.basic,user.info.profile,user.info.stats,video.publish,video.upload,video.list";
+        return PROVIDER.equals(provider) ? configService.getValueOrDefault(provider, "default-scopes", defaultScopes)
+                : StrUtil.blankToDefault(config("default-scopes"), defaultScopes);
     }
 
     public String getDefaultPostMode() {
-        return configService.getValueOrDefault(PROVIDER, "default-post-mode", "DIRECT_POST");
+        return PROVIDER.equals(provider) ? configService.getValueOrDefault(provider, "default-post-mode", "DIRECT_POST")
+                : StrUtil.blankToDefault(config("default-post-mode"), "DIRECT_POST");
     }
 
     public String getVerifiedPullDomain() {
-        return configService.getValue(PROVIDER, "verified-pull-domain");
+        return config("verified-pull-domain");
     }
 
     public JsonNode exchangeCode(String code, String redirectUri, String codeVerifier) {

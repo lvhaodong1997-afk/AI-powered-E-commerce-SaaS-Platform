@@ -85,7 +85,8 @@ public class TkTiktokTokenServiceImpl implements TkTiktokTokenService {
             if (StrUtil.isBlank(refreshToken)) {
                 throw markReauthorizationRequired(account, "TikTok Refresh Token 无法读取，请重新授权账号");
             }
-            TkTiktokApiClient.TokenRefreshResult result = apiClient.refreshAccessToken(refreshToken);
+            TkTiktokApiClient.TokenRefreshResult result = TkTiktokChannelService.client(apiClient, account.getChannelId())
+                    .refreshAccessToken(refreshToken);
             if (!result.isSuccess()) {
                 handleRefreshFailure(account, result);
             }

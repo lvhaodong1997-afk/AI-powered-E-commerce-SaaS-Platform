@@ -19,6 +19,7 @@ import org.springframework.validation.annotation.Validated;
 import javax.annotation.Resource;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -44,6 +45,8 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
     private TkTiktokAccountMapper accountMapper;
     @Resource
     private TkApiKeyConfigService configService;
+    @Resource
+    private TkTiktokChannelService channelService;
 
     @Override
     public TkTiktokAuthRedirectRespVO createRedirectUrl(TkTiktokAuthRedirectReqVO reqVO) {
@@ -51,14 +54,19 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         Long tenantId = resolveWritableTenantId(scope);
         Long companyId = resolveCompatibleCompanyId(reqVO.getCompanyId(), scope);
         String state = IdUtil.fastSimpleUUID();
-        String redirectUri = StrUtil.blankToDefault(reqVO.getRedirectUri(), apiClient.getRedirectUri());
-        boolean configured = apiClient.isConfigured() && StrUtil.isNotBlank(redirectUri);
-        String authorizeUrl = configured ? buildAuthorizeUrl(state, redirectUri) : null;
+        TkTiktokAccountDO renewal = renewalAccount(scope, tenantId);
+        String channel = authorizationChannel(renewal);
+        TkTiktokApiClient client = TkTiktokChannelService.client(apiClient, channel);
+        String redirectUri = StrUtil.blankToDefault(reqVO.getRedirectUri(), client.getRedirectUri());
+        boolean configured = client.isConfigured() && StrUtil.isNotBlank(redirectUri);
+        String authorizeUrl = configured ? buildAuthorizeUrl(client, state, redirectUri) : null;
 
         TkTiktokAuthSessionDO session = TkTiktokAuthSessionDO.builder()
                 .companyId(companyId)
                 .userId(scope.getUserId())
                 .authType("REDIRECT")
+                .channelId(channel)
+                .reauthorizeAccountId(renewal == null ? null : renewal.getId())
                 .state(state)
                 .authorizeUrl(authorizeUrl)
                 .status(configured ? "WAITING" : "CONFIG_REQUIRED")
@@ -115,14 +123,17 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         Long companyId = resolveCompatibleCompanyId(reqVO.getCompanyId(), scope);
         String state = IdUtil.fastSimpleUUID();
 
+        TkTiktokAccountDO renewal = renewalAccount(scope, tenantId);
+        String channel = authorizationChannel(renewal);
+        TkTiktokApiClient client = TkTiktokChannelService.client(apiClient, channel);
         String clientTicket = IdUtil.fastSimpleUUID();
         String qrcodeToken = null;
         String qrcodeUrl = null;
         String status = "CONFIG_REQUIRED";
         String failReason = "请先配置 TIKTOK/client-key、client-secret、token-secret";
-        if (apiClient.isConfigured()) {
+        if (client.isConfigured()) {
             try {
-                JsonNode root = apiClient.createQrCode(state);
+                JsonNode root = client.createQrCode(state);
                 if (root.hasNonNull("error")) {
                     status = "FAILED";
                     failReason = "TikTok 二维码创建失败：" + tiktokError(root);
@@ -148,6 +159,8 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
                 .companyId(companyId)
                 .userId(scope.getUserId())
                 .authType("QR_CODE")
+                .channelId(channel)
+                .reauthorizeAccountId(renewal == null ? null : renewal.getId())
                 .state(state)
                 .clientTicket(clientTicket)
                 .qrcodeToken(qrcodeToken)
@@ -167,11 +180,12 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         if (session == null || session.getExpireTime().isBefore(LocalDateTime.now())) {
             throw exception(TK_TIKTOK_AUTH_SESSION_NOT_EXISTS);
         }
-        if (!apiClient.isConfigured() || !isQrPollingStatus(session.getStatus()) || StrUtil.isBlank(session.getQrcodeToken())) {
+        TkTiktokApiClient client = TkTiktokChannelService.client(apiClient, session.getChannelId());
+        if (!client.isConfigured() || !isQrPollingStatus(session.getStatus()) || StrUtil.isBlank(session.getQrcodeToken())) {
             return toQrCodeResp(session);
         }
         try {
-            JsonNode root = apiClient.checkQrCode(session.getQrcodeToken());
+            JsonNode root = client.checkQrCode(session.getQrcodeToken());
             if (root.hasNonNull("error")) {
                 session.setStatus("FAILED");
                 session.setFailReason("TikTok 二维码状态查询失败：" + tiktokError(root));
@@ -227,10 +241,43 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         return companyId == null ? scope.getTenantId() : companyId;
     }
 
+    private String authorizationChannel(TkTiktokAccountDO renewal) {
+        return renewal == null ? (channelService == null ? TkTiktokChannelService.A : channelService.newAuthorizationChannel())
+                : TkTiktokChannelService.stored(renewal.getChannelId());
+    }
+
+    private TkTiktokAccountDO renewalAccount(TkUserScope scope, Long tenantId) {
+        if (configService == null || scope.getUserId() == null) {
+            return null;
+        }
+        String grant = configService.getValue(PROVIDER, "reauthorize-" + scope.getUserId());
+        if (StrUtil.isBlank(grant)) {
+            return null;
+        }
+        String[] parts = grant.split(":", -1);
+        long now = Instant.now().getEpochSecond();
+        try {
+            if (parts.length != 2) return null;
+            long expiry = Long.parseLong(parts[1]);
+            if (expiry <= now || expiry > now + SESSION_MINUTES * 60L) return null;
+            TkTiktokAccountDO account = accountMapper.selectById(Long.parseLong(parts[0]));
+            if (account != null && tenantId.equals(account.getTenantId())
+                    && (scope.canReadAllTenantRecords() || (java.util.Objects.equals(account.getCompanyId(), scope.getCompanyId())
+                    && String.valueOf(scope.getUserId()).equals(account.getCreator())))) {
+                return account;
+            }
+        } catch (NumberFormatException ignored) {
+            // An invalid or expired operations entry must not target any account.
+        }
+        return null;
+    }
+
     private void exchangeCodeAndSaveAccount(TkTiktokAuthSessionDO session, String code) {
+        String channel = TkTiktokChannelService.stored(session.getChannelId());
+        TkTiktokApiClient client = TkTiktokChannelService.client(apiClient, channel);
         String redirectUri = "QR_CODE".equalsIgnoreCase(session.getAuthType())
                 ? null : resolveSessionRedirectUri(session);
-        JsonNode root = apiClient.exchangeCode(code, redirectUri, session.getCodeVerifier());
+        JsonNode root = client.exchangeCode(code, redirectUri, session.getCodeVerifier());
         JsonNode error = root.path("error");
         if (isTiktokError(error)) {
             session.setStatus("FAILED");
@@ -249,11 +296,25 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
             authSessionMapper.updateById(session);
             return;
         }
-        TkTiktokAccountDO account = accountMapper.selectByTenantIdAndOpenId(session.getTenantId(), openId);
+        TkTiktokAccountDO account = TkTiktokChannelService.A.equals(channel)
+                ? accountMapper.selectByTenantIdAndOpenId(session.getTenantId(), openId)
+                : accountMapper.selectByTenantIdAndChannelAndOpenId(session.getTenantId(), channel, openId);
+        if (session.getReauthorizeAccountId() != null && (account == null
+                || !session.getReauthorizeAccountId().equals(account.getId()))) {
+            throw new IllegalStateException("TikTok account does not match the existing authorization");
+        }
+        String accessToken = firstText(data, "access_token", "accessToken");
+        TkTiktokApiClient.UserInfo user = client.queryUserInfo(accessToken);
+        String unionId = user != null && user.isSuccess() && openId.equals(user.getOpenId()) ? user.getUnionId() : null;
+        if (account == null && StrUtil.isNotBlank(unionId)
+                && accountMapper.existsInOtherChannel(session.getTenantId(), channel, unionId)) {
+            throw new IllegalStateException("TikTok account already has an existing authorization");
+        }
         if (account == null) {
             account = TkTiktokAccountDO.builder()
                     .companyId(session.getCompanyId())
                     .openId(openId)
+                    .channelId(channel)
                     .displayName("TikTok账号 " + StrUtil.subSuf(openId, Math.max(0, openId.length() - 6)))
                     .username(openId)
                     .allowComment(true)
@@ -266,9 +327,9 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
                     .build();
             account.setTenantId(session.getTenantId());
         }
-        String accessToken = firstText(data, "access_token", "accessToken");
         String refreshToken = firstText(data, "refresh_token", "refreshToken");
-        account.setScopes(StrUtil.blankToDefault(firstText(data, "scope", "scopes"), apiClient.getDefaultScopes()));
+        if (StrUtil.isNotBlank(unionId)) account.setUnionId(unionId);
+        account.setScopes(StrUtil.blankToDefault(firstText(data, "scope", "scopes"), client.getDefaultScopes()));
         account.setAccessTokenCipher(tokenCipher.encrypt(accessToken));
         account.setRefreshTokenCipher(tokenCipher.encrypt(refreshToken));
         account.setAccessTokenExpireTime(LocalDateTime.now().plusSeconds(firstLong(data, 86_400, "expires_in", "expiresIn")));
@@ -278,8 +339,8 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         account.setStatus(0);
         account.setLastAuthTime(LocalDateTime.now());
         account.setFailReason(null);
-        applyAuthorizationOwner(account, session.getUserId());
-        applyUserInfo(account, apiClient.queryUserInfo(accessToken));
+        if (session.getReauthorizeAccountId() == null) applyAuthorizationOwner(account, session.getUserId());
+        applyUserInfo(account, user);
         if (account.getId() == null) {
             accountMapper.insert(account);
         } else {
@@ -337,10 +398,10 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         return displayName.startsWith("TikTok") && displayName.contains(suffix);
     }
 
-    private String buildAuthorizeUrl(String state, String redirectUri) {
+    private String buildAuthorizeUrl(TkTiktokApiClient client, String state, String redirectUri) {
         StringBuilder builder = new StringBuilder(AUTH_URL);
-        builder.append("?client_key=").append(encode(apiClient.getClientKey()));
-        builder.append("&scope=").append(encode(apiClient.getDefaultScopes()));
+        builder.append("?client_key=").append(encode(client.getClientKey()));
+        builder.append("&scope=").append(encode(client.getDefaultScopes()));
         builder.append("&response_type=code");
         builder.append("&redirect_uri=").append(encode(redirectUri));
         builder.append("&state=").append(encode(state));
@@ -397,7 +458,8 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         if (StrUtil.isNotBlank(redirectUri)) {
             return redirectUri;
         }
-        return StrUtil.blankToDefault(configService.getValue(PROVIDER, "redirect-uri"), apiClient.getRedirectUri());
+        TkTiktokApiClient client = TkTiktokChannelService.client(apiClient, session.getChannelId());
+        return client.getRedirectUri();
     }
 
     private String extractAuthorizeUrlParam(String authorizeUrl, String name) {

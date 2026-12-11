@@ -24,6 +24,8 @@ public class TkTiktokAuthSessionDO extends TenantBaseDO {
     private Long companyId;
     private Long userId;
     private String authType;
+    private String channelId;
+    private Long reauthorizeAccountId;
     private String state;
     private String codeVerifier;
     private String codeChallenge;

@@ -23,6 +23,8 @@ public class TkTiktokAccountDO extends TenantBaseDO {
 
     private Long companyId;
     private String openId;
+    private String channelId;
+    private String unionId;
     private String displayName;
     private String username;
     private String avatarUrl;

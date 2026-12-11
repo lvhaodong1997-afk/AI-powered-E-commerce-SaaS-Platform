@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.tk.framework.config.TkGenerationProperties;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.upload.TkLocalUploadStorageService;
+import cn.iocoder.yudao.module.tk.service.upload.TkOssObjectStorageService;
 import cn.iocoder.yudao.module.tk.service.upload.TkUploadSessionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,7 +39,7 @@ class TkTiktokMediaRetentionTransactionTest {
         TkDataScopeService scope = mock(TkDataScopeService.class);
         when(scope.getCurrentScope()).thenReturn(new TkUserScope(7L, 100L, "USER", 200L));
         TkUploadSessionService sessions = mock(TkUploadSessionService.class);
-        TkUploadSessionDO session = new TkUploadSessionDO().setStorageMode("oss").setStatus("UPLOADING")
+        TkUploadSessionDO session = new TkUploadSessionDO().setUploadId("upload-1").setStorageMode("oss").setStatus("UPLOADING")
                 .setFileName("video.mp4").setFileSize(123L).setCompanyId(200L);
         session.setTenantId(100L); session.setCreator("7");
         when(sessions.lockAccessible("upload-1")).thenReturn(session);
@@ -46,6 +47,9 @@ class TkTiktokMediaRetentionTransactionTest {
         TkTiktokPublishMediaMapper media = mock(TkTiktokPublishMediaMapper.class);
         TkTiktokPublishMediaUploadServiceImpl target = new TkTiktokPublishMediaUploadServiceImpl();
         ReflectionTestUtils.setField(target, "storageService", new TkLocalUploadStorageService(properties));
+        TkOssObjectStorageService oss = new TkOssObjectStorageService();
+        ReflectionTestUtils.setField(oss, "generationProperties", properties);
+        ReflectionTestUtils.setField(target, "ossObjectStorageService", oss);
         ReflectionTestUtils.setField(target, "generationProperties", properties);
         ReflectionTestUtils.setField(target, "dataScopeService", scope);
         ReflectionTestUtils.setField(target, "uploadSessionService", sessions);

@@ -77,6 +77,8 @@ class TkOpenTiktokPublishTerminalTransactionTest {
         jdbc.execute("ALTER TABLE tk_open_tiktok_publish_task ADD COLUMN media_type VARCHAR(16) DEFAULT 'VIDEO'");
         jdbc.execute("ALTER TABLE tk_open_tiktok_publish_task ADD COLUMN photo_cover_index INT");
         jdbc.execute("ALTER TABLE tk_open_tiktok_publish_task ADD COLUMN auto_add_music TINYINT");
+        jdbc.execute("ALTER TABLE tk_open_api_client ADD COLUMN return_url_whitelist TEXT");
+        jdbc.execute("ALTER TABLE tk_open_tiktok_publish_detail ADD COLUMN channel_id CHAR(1) NOT NULL DEFAULT 'A'");
         // Task 1 owns the additive attempt migration. This isolated fixture covers its agreed columns.
         jdbc.execute("CREATE TABLE tk_open_tiktok_publish_attempt (id BIGINT AUTO_INCREMENT PRIMARY KEY,"
                 + "detail_id VARCHAR(64) NOT NULL,task_id VARCHAR(64) NOT NULL,client_id VARCHAR(64) NOT NULL,"

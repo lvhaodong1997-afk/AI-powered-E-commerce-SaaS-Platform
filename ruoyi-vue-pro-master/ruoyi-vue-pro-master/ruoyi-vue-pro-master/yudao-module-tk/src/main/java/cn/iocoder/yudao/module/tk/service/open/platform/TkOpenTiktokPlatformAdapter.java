@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.tk.service.open.platform;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokApiClient;
+import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokChannelService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +34,16 @@ public class TkOpenTiktokPlatformAdapter implements TkOpenPublishPlatformAdapter
     @Override
     public String applicationKey() {
         return apiClient.getClientKey();
+    }
+
+    @Override
+    public TkOpenPublishPlatformAdapter forSecondaryApplication() {
+        return new TkOpenTiktokPlatformAdapter(apiClient.forChannel(TkTiktokChannelService.B));
+    }
+
+    public static TkOpenPublishPlatformAdapter onChannel(TkOpenPublishPlatformAdapter adapter, String channel) {
+        return TkTiktokChannelService.A.equals(TkTiktokChannelService.stored(channel))
+                ? adapter : adapter.forSecondaryApplication();
     }
 
     @Override

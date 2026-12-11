@@ -26,6 +26,7 @@ public class TkOpenTiktokPublishDetailDO extends BaseDO {
     private String taskId;
     private String clientId;
     private String connectionId;
+    private String channelId;
     private String accountName;
     private String status;
     private String tiktokStatus;

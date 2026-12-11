@@ -62,9 +62,21 @@ public interface TkTiktokAccountMapper extends BaseMapperX<TkTiktokAccountDO> {
     }
 
     default TkTiktokAccountDO selectByTenantIdAndOpenId(Long tenantId, String openId) {
+        return selectByTenantIdAndChannelAndOpenId(tenantId, "A", openId);
+    }
+
+    default TkTiktokAccountDO selectByTenantIdAndChannelAndOpenId(Long tenantId, String channel, String openId) {
         return selectOne(new LambdaQueryWrapperX<TkTiktokAccountDO>()
                 .eq(TkTiktokAccountDO::getTenantId, tenantId)
+                .eq(TkTiktokAccountDO::getChannelId, channel)
                 .eq(TkTiktokAccountDO::getOpenId, openId));
+    }
+
+    default boolean existsInOtherChannel(Long tenantId, String channel, String unionId) {
+        return selectCount(new LambdaQueryWrapperX<TkTiktokAccountDO>()
+                .eq(TkTiktokAccountDO::getTenantId, tenantId)
+                .eq(TkTiktokAccountDO::getUnionId, unionId)
+                .ne(TkTiktokAccountDO::getChannelId, channel)) > 0;
     }
 
     default Long selectAuthorizedCount(TkUserScope scope) {

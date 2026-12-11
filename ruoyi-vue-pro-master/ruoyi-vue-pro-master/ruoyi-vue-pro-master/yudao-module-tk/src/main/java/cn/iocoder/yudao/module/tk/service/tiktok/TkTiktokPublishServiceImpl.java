@@ -684,16 +684,17 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
                     throw new IllegalArgumentException("图文账号和图片必须属于同一租户和公司");
                 }
                 for (String url : JsonUtils.parseArray(reqVO.getPhotoUrls(), String.class)) {
-                    if (!dualBucketEnabled() && !pullSourceResolver.isCandidate(url, account.getId(), apiClient.getVerifiedPullDomain())) {
+                    if (!dualBucketEnabled() && !pullSourceResolver.isCandidate(url, account.getId(), clientFor(account).getVerifiedPullDomain())) {
                         throw invalidParamException("图文需要启用图片域名直拉，并将所选账号加入拉取白名单；请检查 TikTok 已验证域名配置");
                     }
                 }
             }
         }
-        boolean preferPull = dualBucketEnabled() || photo || pullSourceResolver != null && accounts.stream().anyMatch(account ->
-                scheduled
-                        ? pullSourceResolver.resolve(videoUrl, account.getId(), apiClient.getVerifiedPullDomain()).isEligible()
-                        : pullSourceResolver.isCandidate(videoUrl, account.getId(), apiClient.getVerifiedPullDomain()));
+        boolean preferPull = dualBucketEnabled() || photo || pullSourceResolver != null && (scheduled
+                ? accounts.stream().allMatch(account -> pullSourceResolver.resolve(videoUrl, account.getId(),
+                        clientFor(account).getVerifiedPullDomain()).isEligible())
+                : accounts.stream().anyMatch(account -> pullSourceResolver.isCandidate(videoUrl, account.getId(),
+                        clientFor(account).getVerifiedPullDomain())));
         String scheduledLocalPath = scheduled && !preferPull ? scheduledMediaService.persist(tenantId, companyId, videoUrl,
                 uploaded ? uploadedVideo.getId() : null, uploaded ? uploadedVideo.getMimeType() : null) : null;
         registerScheduledMediaRollbackCleanup(scheduledLocalPath);
@@ -741,6 +742,7 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
                     .uploadedVideoId(uploaded && !photo ? uploadedVideo.getId() : null)
                     .sourceType(uploaded ? SOURCE_UPLOADED : SOURCE_GENERATED)
                     .accountId(account.getId())
+                    .channelId(TkTiktokChannelService.stored(account.getChannelId()))
                     .accountDisplayName(StrUtil.blankToDefault(account.getDisplayName(), account.getUsername()))
                     .status(scheduled ? STATUS_SCHEDULED : STATUS_PENDING)
                     .tiktokStatus(scheduled ? STATUS_SCHEDULED : "LOCAL_PENDING")
@@ -814,7 +816,12 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
             failDetail(detail, "生成视频不存在或没有输出文件");
             return;
         }
-        if (!apiClient.isConfigured()) {
+        if (!channelMatches(detail, account)) {
+            failDetail(detail, "TikTok 账号未授权，请重新授权账号");
+            return;
+        }
+        TkTiktokApiClient client = clientFor(account);
+        if (!client.isConfigured()) {
             failDetail(detail, "请先配置 TIKTOK/client-key 与 client-secret 后再发布");
             return;
         }
@@ -854,7 +861,7 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
                     if (dualBucketEnabled()) storedUrl = filePreparationService.prepareOwned(storedUrl,
                             publishTask.getTenantId(), publishTask.getCompanyId());
                     TkTiktokPullSourceResolver.PullDecision decision = pullSourceResolver.resolvePhoto(
-                            storedUrl, account.getId(), apiClient.getVerifiedPullDomain());
+                            storedUrl, account.getId(), client.getVerifiedPullDomain());
                     if (!decision.isEligible()) throw new IllegalArgumentException("图片公开拉取校验失败：" + decision.getReasonCode());
                     pullUrls.add(decision.getPullUrl());
                     uploadSource.videoSize += decision.getFileSize();
@@ -865,7 +872,8 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
                 uploadSource = dualBucketEnabled()
                         ? resolvePreparedSource(publishTask.getVideoUrl(), videoMimeType, account.getId(), publishTask.getTenantId(), publishTask.getCompanyId())
                         : StrUtil.isBlank(policy) || "LEGACY".equals(policy)
-                        ? resolveUploadSource(mediaUploadService == null ? videoUrl : mediaUploadService.refreshReadUrl(videoUrl), videoMimeType)
+                        ? resolveLegacyUploadSource(mediaUploadService == null ? videoUrl : mediaUploadService.refreshReadUrl(videoUrl),
+                                videoMimeType, true, client.getVerifiedPullDomain())
                         : resolveUploadSource(videoUrl, videoMimeType, account.getId(), "OSS_PULL_V1".equals(policy));
                 payload = buildPublishPayload(detail, publishTask.getTitle(), publishTask.getCaption(), videoUrl, uploadSource, creatorInfo);
             }
@@ -1025,8 +1033,16 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
         }
         TkTiktokAccountDO account = accountMapper.selectById(accountId);
         return account != null && (init
-                ? requestBudget.tryAcquireInit(apiClient.getClientKey(), account.getOpenId())
-                : requestBudget.tryAcquireStatus(apiClient.getClientKey(), account.getOpenId()));
+                ? requestBudget.tryAcquireInit(clientFor(account).getClientKey(), account.getOpenId())
+                : requestBudget.tryAcquireStatus(clientFor(account).getClientKey(), account.getOpenId()));
+    }
+
+    private boolean channelMatches(TkTiktokPublishDetailDO detail, TkTiktokAccountDO account) {
+        return TkTiktokChannelService.stored(detail.getChannelId()).equals(TkTiktokChannelService.stored(account.getChannelId()));
+    }
+
+    private TkTiktokApiClient clientFor(TkTiktokAccountDO account) {
+        return TkTiktokChannelService.client(apiClient, account == null ? null : account.getChannelId());
     }
 
     private boolean isUploadFailure(Throwable throwable) {
@@ -1155,7 +1171,7 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
             markInitRecovery(detail);
             return;
         }
-        if (!"AUTHORIZED".equals(account.getAuthStatus())) {
+        if (!"AUTHORIZED".equals(account.getAuthStatus()) || !channelMatches(detail, account)) {
             markInitRecovery(detail);
             return;
         }
@@ -1775,21 +1791,21 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
 
     private UploadSource resolvePreparedSource(String url, String contentType, Long accountId, Long tenantId, Long companyId) {
         String prepared = filePreparationService.prepareOwned(url, tenantId, companyId);
-        TkTiktokPullSourceResolver.PullDecision decision = pullSourceResolver.resolveStrict(prepared, accountId, apiClient.getVerifiedPullDomain());
+        TkTiktokPullSourceResolver.PullDecision decision = pullSourceResolver.resolveStrict(prepared, accountId, verifiedDomain(accountId));
         if (decision == null || !decision.isEligible()) throw new IllegalStateException("发布文件直拉校验失败：" + (decision == null ? "PULL_RESOLVER_UNAVAILABLE" : decision.getReasonCode()));
         UploadSource source = UploadSource.pullFromUrl(normalizeVideoMimeType(contentType, prepared));
         source.pullUrl = decision.getPullUrl(); source.videoSize = decision.getFileSize(); return source;
     }
 
     private UploadSource resolveUploadSource(String outputUrl, String contentType) {
-        return resolveLegacyUploadSource(outputUrl, contentType, true);
+        return resolveLegacyUploadSource(outputUrl, contentType, true, apiClient.getVerifiedPullDomain());
     }
 
     private UploadSource resolveUploadSource(String outputUrl, String contentType, Long accountId, boolean preferPull) {
         if (preferPull && pullSourceResolver != null) {
             TkTiktokPullSourceResolver.PullDecision decision;
             try {
-                decision = pullSourceResolver.resolve(outputUrl, accountId, apiClient.getVerifiedPullDomain());
+                decision = pullSourceResolver.resolve(outputUrl, accountId, verifiedDomain(accountId));
             } catch (RuntimeException ex) {
                 decision = null; // Pre-init probe failure always retains the FILE_UPLOAD fallback.
             }
@@ -1803,10 +1819,14 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
         if (mediaUploadService != null) {
             outputUrl = mediaUploadService.refreshReadUrl(outputUrl);
         }
-        return resolveLegacyUploadSource(outputUrl, contentType, false);
+        return resolveLegacyUploadSource(outputUrl, contentType, false, null);
     }
 
-    private UploadSource resolveLegacyUploadSource(String outputUrl, String contentType, boolean allowLegacyPull) {
+    private String verifiedDomain(Long accountId) {
+        return clientFor(accountMapper == null ? null : accountMapper.selectById(accountId)).getVerifiedPullDomain();
+    }
+
+    private UploadSource resolveLegacyUploadSource(String outputUrl, String contentType, boolean allowLegacyPull, String domain) {
         if (scheduledMediaService != null && StrUtil.isNotBlank(outputUrl)
                 && !StrUtil.startWithIgnoreCase(outputUrl, "http://")
                 && !StrUtil.startWithIgnoreCase(outputUrl, "https://")) {
@@ -1818,7 +1838,7 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
                 throw new IllegalStateException("读取定时发布素材失败：" + ex.getMessage(), ex);
             }
         }
-        if (allowLegacyPull && isVerifiedPullUrl(outputUrl)) {
+        if (allowLegacyPull && isVerifiedPullUrl(outputUrl, domain)) {
             UploadSource source = UploadSource.pullFromUrl(normalizeVideoMimeType(contentType, outputUrl));
             source.pullUrl = outputUrl;
             return source;
@@ -1876,8 +1896,8 @@ public class TkTiktokPublishServiceImpl implements TkTiktokPublishService {
         return ".mp4";
     }
 
-    private boolean isVerifiedPullUrl(String outputUrl) {
-        String verifiedPullDomain = StrUtil.trim(apiClient.getVerifiedPullDomain());
+    private boolean isVerifiedPullUrl(String outputUrl, String domain) {
+        String verifiedPullDomain = StrUtil.trim(domain);
         if (!StrUtil.startWithIgnoreCase(outputUrl, "https://") || StrUtil.isBlank(verifiedPullDomain)) {
             return false;
         }

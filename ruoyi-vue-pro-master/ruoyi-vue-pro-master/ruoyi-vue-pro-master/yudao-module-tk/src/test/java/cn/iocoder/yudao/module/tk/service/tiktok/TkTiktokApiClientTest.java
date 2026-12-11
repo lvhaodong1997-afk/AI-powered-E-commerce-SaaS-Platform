@@ -1,10 +1,12 @@
 package cn.iocoder.yudao.module.tk.service.tiktok;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.tk.service.config.TkApiKeyConfigService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -24,6 +26,21 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TkTiktokApiClientTest {
+
+    @Test
+    void secondChannelDoesNotMutateLegacyCredentials() {
+        TkApiKeyConfigService config = mock(TkApiKeyConfigService.class);
+        when(config.getValue("TIKTOK", "client-key")).thenReturn("key-a");
+        when(config.getValue("TIKTOK_B", "client-key")).thenReturn("key-b");
+        when(config.getValue("TIKTOK_B", "client-secret")).thenReturn("secret-b");
+        TkTiktokApiClient legacy = new TkTiktokApiClient();
+        ReflectionTestUtils.setField(legacy, "configService", config);
+
+        TkTiktokApiClient next = legacy.forChannel("B");
+        assertEquals("key-b", next.getClientKey());
+        assertEquals("secret-b", next.getClientSecret());
+        assertEquals("key-a", legacy.getClientKey());
+    }
 
     @Test
     void durableStatusQueryMakesExactlyOneTransportCallOnTimeoutOrRateLimit() throws Exception {

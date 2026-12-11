@@ -39,7 +39,7 @@ class TkTiktokWebhookRetryMapperTest {
                 "jdbc:h2:mem:webhook_" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         try (Connection connection = source.getConnection()) {
             connection.createStatement().execute("CREATE TABLE tk_tiktok_webhook_event ("
-                    + "id BIGINT PRIMARY KEY, event_id VARCHAR(128), client_key VARCHAR(128),"
+                    + "id BIGINT PRIMARY KEY, event_id VARCHAR(128), client_key VARCHAR(128), channel_id CHAR(1) DEFAULT 'A',"
                     + "user_open_id VARCHAR(128), event_type VARCHAR(128), publish_id VARCHAR(128),"
                     + "post_id VARCHAR(128), payload_json CLOB, status VARCHAR(32), fail_reason VARCHAR(512),"
                     + "received_time TIMESTAMP(0), processed_time TIMESTAMP(0), creator VARCHAR(64),"

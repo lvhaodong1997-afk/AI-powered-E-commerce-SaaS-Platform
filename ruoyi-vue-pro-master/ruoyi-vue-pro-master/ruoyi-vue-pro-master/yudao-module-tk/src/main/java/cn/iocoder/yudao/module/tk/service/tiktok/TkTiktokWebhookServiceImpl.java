@@ -4,11 +4,13 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokPublishDetailDO;
+import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokAccountDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokPublishPostDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkTiktokWebhookEventDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.openapi.TkOpenTiktokConnectionDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.openapi.TkOpenTiktokPublishDetailDO;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokPublishDetailMapper;
+import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokAccountMapper;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokPublishPostMapper;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkTiktokWebhookEventMapper;
 import cn.iocoder.yudao.module.tk.dal.mysql.openapi.TkOpenTiktokConnectionMapper;
@@ -63,6 +65,8 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
     @Resource
     private TkTiktokPublishDetailMapper detailMapper;
     @Resource
+    private TkTiktokAccountMapper accountMapper;
+    @Resource
     private TkTiktokPublishPostMapper publishPostMapper;
     @Resource
     private TkTiktokPublishService publishService;
@@ -75,18 +79,29 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
 
     @Override
     public void receive(String rawBody, String signature) {
-        if (StrUtil.isBlank(rawBody) || !verifySignature(signature,
-                configService.getValue(TkTiktokApiClient.PROVIDER, "client-secret"), rawBody,
-                Instant.now().getEpochSecond())) {
-            throw new IllegalArgumentException("TikTok Webhook 签名无效或已过期");
+        long now = Instant.now().getEpochSecond();
+        boolean legacy = verifySignature(signature,
+                configService.getValue(TkTiktokApiClient.PROVIDER, "client-secret"), rawBody, now);
+        boolean secondary = !legacy && verifySignature(signature,
+                TkTiktokChannelService.globalConfig(configService, TkTiktokChannelService.B_PROVIDER, "client-secret"), rawBody, now);
+        if (!legacy && !secondary) {
+            throw new IllegalArgumentException("TikTok Webhook signature is invalid or expired");
         }
         WebhookPayload payload = parse(rawBody);
-        TkTiktokWebhookEventDO event = eventMapper.selectByEventId(payload.getEventId());
+        String key = applicationKey(secondary);
+        if ((secondary && (StrUtil.isBlank(key) || !key.equals(payload.getClientKey())))
+                || (legacy && StrUtil.isAllNotBlank(key, payload.getClientKey()) && !key.equals(payload.getClientKey()))) {
+            throw new IllegalArgumentException("TikTok Webhook application identity is invalid");
+        }
+        String channel = secondary ? TkTiktokChannelService.B : TkTiktokChannelService.A;
+        String eventKey = secondary ? eventId(channel + ":" + payload.getEventId()) : payload.getEventId();
+        TkTiktokWebhookEventDO event = eventMapper.selectByEventId(eventKey);
         if (event != null) {
             return;
         }
         event = TkTiktokWebhookEventDO.builder()
-                .eventId(payload.getEventId())
+                .eventId(eventKey)
+                .channelId(channel)
                 .clientKey(payload.getClientKey())
                 .userOpenId(payload.getUserOpenId())
                 .eventType(payload.getEventType())
@@ -99,7 +114,7 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
         try {
             eventMapper.insert(event);
         } catch (Exception duplicate) {
-            if (eventMapper.selectByEventId(payload.getEventId()) != null) {
+            if (eventMapper.selectByEventId(eventKey) != null) {
                 return;
             }
             throw duplicate;
@@ -159,6 +174,7 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
         }
         try {
             WebhookPayload payload = parse(event.getPayloadJson());
+            String channel = TkTiktokChannelService.stored(event.getChannelId());
             if (!isKnownEvent(payload.getEventType())) {
                 finish(eventId, claimedAt, "IGNORED", "Unsupported webhook event type");
                 return;
@@ -170,6 +186,7 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
             // Never infer an external publication from a title, timestamp, account or post ID.
             List<TkOpenTiktokPublishDetailDO> external = openDetailMapper.selectList(
                     new QueryWrapper<TkOpenTiktokPublishDetailDO>()
+                            .eq("channel_id", channel)
                             .eq("publish_id", payload.getPublishId())
                             .apply("BINARY publish_id = {0}", payload.getPublishId()).last("LIMIT 2"));
             if (!external.isEmpty()) {
@@ -180,11 +197,21 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
                 applyExternalEvent(eventId, claimedAt, external.get(0), payload);
                 return; // An external rejection must NEVER fall through to the internal publisher.
             }
-            TkTiktokPublishDetailDO detail = TenantUtils.executeIgnore(
-                    () -> detailMapper.selectByPublishId(payload.getPublishId()));
+            TkTiktokPublishDetailDO detail = TenantUtils.executeIgnore(() -> TkTiktokChannelService.A.equals(channel)
+                    ? detailMapper.selectByPublishId(payload.getPublishId())
+                    : detailMapper.selectByChannelAndPublishId(channel, payload.getPublishId()));
             if (detail == null) {
                 finish(eventId, claimedAt, "RETRYING", "publish_id not persisted or not matched yet");
                 return;
+            }
+            if (TkTiktokChannelService.B.equals(channel)) {
+                TkTiktokAccountDO account = TenantUtils.execute(detail.getTenantId(),
+                        () -> accountMapper.selectById(detail.getAccountId()));
+                if (account == null || !channel.equals(account.getChannelId()) || StrUtil.isBlank(payload.getUserOpenId())
+                        || !payload.getUserOpenId().equals(account.getOpenId())) {
+                    finish(eventId, claimedAt, "REJECTED", "Publishing account does not match the callback identity");
+                    return;
+                }
             }
             if ((EVENT_FAILED.equals(payload.getEventType()) && "SUCCESS".equals(detail.getStatus()))
                     || ((EVENT_COMPLETE.equals(payload.getEventType())
@@ -202,7 +229,8 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
 
     private void applyExternalEvent(Long eventId, LocalDateTime claimedAt,
                                     TkOpenTiktokPublishDetailDO detail, WebhookPayload payload) {
-        String clientKey = configService.getValue(TkTiktokApiClient.PROVIDER, "client-key");
+        String channel = TkTiktokChannelService.stored(detail.getChannelId());
+        String clientKey = applicationKey(TkTiktokChannelService.B.equals(channel));
         if (StrUtil.isBlank(clientKey) || !clientKey.equals(payload.getClientKey())) {
             finish(eventId, claimedAt, "REJECTED", "Platform client_key mismatch");
             return;
@@ -210,6 +238,7 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
         TkOpenTiktokConnectionDO connection = connectionMapper.selectByClientAndConnectionId(
                 detail.getClientId(), detail.getConnectionId());
         if (connection == null || StrUtil.isBlank(payload.getUserOpenId())
+                || !channel.equals(TkTiktokChannelService.stored(connection.getChannelId()))
                 || !Objects.equals(detail.getClientId(), connection.getClientId())
                 || !Objects.equals(detail.getConnectionId(), connection.getConnectionId())
                 || !payload.getUserOpenId().equals(connection.getOpenId())) {
@@ -225,6 +254,11 @@ public class TkTiktokWebhookServiceImpl implements TkTiktokWebhookService {
                 payload.getFailReason(), "WEBHOOK");
         finish(eventId, claimedAt, confirmed ? "PROCESSED" : "CONFLICT",
                 confirmed ? null : "Terminal confirmation rejected; retain evidence for investigation");
+    }
+
+    private String applicationKey(boolean secondary) {
+        return secondary ? TkTiktokChannelService.globalConfig(configService, TkTiktokChannelService.B_PROVIDER, "client-key")
+                : configService.getValue(TkTiktokApiClient.PROVIDER, "client-key");
     }
 
     private static boolean isKnownEvent(String eventType) {

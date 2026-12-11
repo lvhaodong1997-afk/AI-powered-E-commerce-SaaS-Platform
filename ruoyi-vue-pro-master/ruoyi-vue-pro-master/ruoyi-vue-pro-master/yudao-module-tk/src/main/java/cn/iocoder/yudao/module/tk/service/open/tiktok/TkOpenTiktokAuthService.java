@@ -12,6 +12,8 @@ import cn.iocoder.yudao.module.tk.framework.openapi.*;
 import cn.iocoder.yudao.module.tk.service.open.api.TkOpenApiCallbackService;
 import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenPublishPlatformAdapter;
 import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenPublishPlatformRegistry;
+import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenTiktokPlatformAdapter;
+import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokChannelService;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,6 +41,8 @@ public class TkOpenTiktokAuthService {
     private final TkOpenTiktokVideoRegionService videoRegionService;
     @Resource
     private TkOpenTiktokConnectionTokenService connectionTokenService;
+    @Resource
+    private TkTiktokChannelService channelService;
     private final String redirectUri;
     private final String launchBaseUrl;
 
@@ -65,7 +69,12 @@ public class TkOpenTiktokAuthService {
     @Transactional(rollbackFor = Exception.class)
     public TkOpenTiktokAuthVO.SessionResp createSession(TkOpenTiktokAuthVO.SessionCreateReq request) {
         String clientId = TkOpenApiContext.getRequiredPrincipal().getClientId();
-        TkOpenPublishPlatformAdapter adapter = platform();
+        TkOpenTiktokConnectionDO existing = connectionMapper.selectByClientAndExternalAccountId(
+                clientId, request.getExternalAccountId());
+        String channel = existing == null
+                ? (channelService == null ? TkTiktokChannelService.A : channelService.newAuthorizationChannel())
+                : TkTiktokChannelService.stored(existing.getChannelId());
+        TkOpenPublishPlatformAdapter adapter = platform(channel);
         if (!adapter.isConfigured()) {
             throw TkOpenApiException.unavailable("TIKTOK_CONFIG_REQUIRED", "TikTok application is not configured");
         }
@@ -100,6 +109,7 @@ public class TkOpenTiktokAuthService {
                 .externalAccountId(request.getExternalAccountId())
                 .clientState(request.getClientState())
                 .authMode(request.getAuthMode())
+                .channelId(channel)
                 .oauthState(state)
                 .clientTicket(clientTicket)
                 .qrcodeToken(qrToken)
@@ -198,7 +208,7 @@ public class TkOpenTiktokAuthService {
         if (connection == null) {
             throw TkOpenApiException.notFound("CONNECTION_NOT_FOUND", "connection does not exist");
         }
-        TkOpenPublishPlatformAdapter adapter = platform();
+        TkOpenPublishPlatformAdapter adapter = platform(connection.getChannelId());
         String accessToken = validAccessToken(connection, adapter, false);
         TkOpenPublishPlatformAdapter.PlatformUser user = adapter.queryUserInfo(accessToken);
         if (user.isAccessTokenInvalid()) {
@@ -261,7 +271,7 @@ public class TkOpenTiktokAuthService {
     }
 
     private void pollQrSession(TkOpenTiktokAuthSessionDO session) {
-        TkOpenPublishPlatformAdapter.QrStatusResult result = platform().checkQrCode(session.getQrcodeToken());
+        TkOpenPublishPlatformAdapter.QrStatusResult result = platform(session.getChannelId()).checkQrCode(session.getQrcodeToken());
         if (!result.isSuccess()) {
             failSession(session, result.getFailReason());
             return;
@@ -289,13 +299,15 @@ public class TkOpenTiktokAuthService {
     private TkOpenTiktokAuthCallbackResult completeAuthorization(TkOpenTiktokAuthSessionDO session, String code,
                                                                   boolean fromQrCode) {
         try {
-            TkOpenPublishPlatformAdapter.OAuthTokenResult token = platform().exchangeCode(code,
+            String channel = TkTiktokChannelService.stored(session.getChannelId());
+            TkOpenPublishPlatformAdapter adapter = platform(channel);
+            TkOpenPublishPlatformAdapter.OAuthTokenResult token = adapter.exchangeCode(code,
                     fromQrCode ? null : redirectUri);
             if (!token.isSuccess()) {
                 failSession(session, token.getFailReason());
                 return TkOpenTiktokAuthCallbackResult.of(false, session.getFailReason());
             }
-            TkOpenPublishPlatformAdapter.PlatformUser user = platform().queryUserInfo(token.getAccessToken());
+            TkOpenPublishPlatformAdapter.PlatformUser user = adapter.queryUserInfo(token.getAccessToken());
             TkOpenTiktokConnectionDO connection = connectionMapper.selectByClientAndExternalAccountId(
                     session.getClientId(), session.getExternalAccountId());
             if (connection == null) {
@@ -303,7 +315,12 @@ public class TkOpenTiktokAuthService {
                         .connectionId(TkOpenApiIds.next("conn"))
                         .clientId(session.getClientId())
                         .externalAccountId(session.getExternalAccountId())
+                        .channelId(channel)
                         .build();
+            } else if (!channel.equals(TkTiktokChannelService.stored(connection.getChannelId()))
+                    || !Objects.equals(connection.getOpenId(), token.getOpenId())) {
+                failSession(session, "Authorization no longer matches the existing connection");
+                return TkOpenTiktokAuthCallbackResult.of(false, session.getFailReason());
             }
             connection.setOpenId(token.getOpenId());
             connection.setDisplayName(user.isSuccess() ? user.getDisplayName() : token.getOpenId());
@@ -386,8 +403,8 @@ public class TkOpenTiktokAuthService {
         }
     }
 
-    private TkOpenPublishPlatformAdapter platform() {
-        return platformRegistry.getRequired("TIKTOK");
+    private TkOpenPublishPlatformAdapter platform(String channel) {
+        return TkOpenTiktokPlatformAdapter.onChannel(platformRegistry.getRequired("TIKTOK"), channel);
     }
 
     private String validAccessToken(TkOpenTiktokConnectionDO connection,

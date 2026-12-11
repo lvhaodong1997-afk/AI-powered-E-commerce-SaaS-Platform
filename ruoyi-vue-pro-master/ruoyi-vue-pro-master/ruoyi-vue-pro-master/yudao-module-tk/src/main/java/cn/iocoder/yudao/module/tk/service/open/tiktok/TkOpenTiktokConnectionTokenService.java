@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.tk.dal.mysql.openapi.TkOpenTiktokConnectionMapper
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiException;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiSecretCipher;
 import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenPublishPlatformAdapter;
+import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenTiktokPlatformAdapter;
 import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenPublishPlatformRegistry;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -58,7 +59,8 @@ public class TkOpenTiktokConnectionTokenService {
             for (TkOpenTiktokConnectionDO connection : connections) {
                 afterId = connection.getId();
                 try {
-                    refreshAccessToken(connection, adapter, false, SCHEDULE_REFRESH_AHEAD_MINUTES);
+                    refreshAccessToken(connection, TkOpenTiktokPlatformAdapter.onChannel(adapter, connection.getChannelId()),
+                            false, SCHEDULE_REFRESH_AHEAD_MINUTES);
                     refreshed++;
                 } catch (Exception ex) {
                     log.warn("[refreshExpiringAuthorizedConnections][connectionId({}) errorType({})]",

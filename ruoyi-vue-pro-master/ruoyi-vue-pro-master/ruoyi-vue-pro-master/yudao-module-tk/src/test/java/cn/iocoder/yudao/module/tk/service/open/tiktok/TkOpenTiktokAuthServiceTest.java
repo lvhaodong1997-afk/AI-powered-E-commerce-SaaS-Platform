@@ -11,9 +11,11 @@ import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiPrincipal;
 import cn.iocoder.yudao.module.tk.service.open.api.TkOpenApiCallbackService;
 import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenPublishPlatformAdapter;
 import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenPublishPlatformRegistry;
+import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokChannelService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.validation.constraints.Pattern;
 
@@ -40,6 +42,32 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 
 class TkOpenTiktokAuthServiceTest {
+
+    @Test
+    void switchesOnlyNewExternalAccountIdsToSecondaryApplication() {
+        QrFixture f = new QrFixture("new", null);
+        TkTiktokChannelService channels = mock(TkTiktokChannelService.class);
+        TkOpenPublishPlatformAdapter secondary = mock(TkOpenPublishPlatformAdapter.class);
+        ReflectionTestUtils.setField(f.service, "channelService", channels);
+        when(channels.newAuthorizationChannel()).thenReturn("B");
+        when(f.adapter.forSecondaryApplication()).thenReturn(secondary);
+        when(f.adapter.isConfigured()).thenReturn(true);
+        when(secondary.isConfigured()).thenReturn(true);
+        when(f.adapter.buildAuthorizeUrl(any(), any())).thenReturn("https://example.com/a");
+        when(secondary.buildAuthorizeUrl(any(), any())).thenReturn("https://example.com/b");
+        when(f.connectionMapper.selectByClientAndExternalAccountId("client_a", "old"))
+                .thenReturn(TkOpenTiktokConnectionDO.builder().connectionId("existing").build());
+        TkOpenTiktokAuthVO.SessionCreateReq request = new TkOpenTiktokAuthVO.SessionCreateReq();
+        request.setAuthMode("REDIRECT");
+        request.setExternalAccountId("old");
+        assertEquals("https://example.com/a", f.service.createSession(request).getAuthorizeUrl());
+        request.setExternalAccountId("new");
+        assertEquals("https://example.com/b", f.service.createSession(request).getAuthorizeUrl());
+        ArgumentCaptor<TkOpenTiktokAuthSessionDO> saved = ArgumentCaptor.forClass(TkOpenTiktokAuthSessionDO.class);
+        verify(f.sessions, org.mockito.Mockito.times(2)).insert(saved.capture());
+        assertEquals("A", saved.getAllValues().get(0).getChannelId());
+        assertEquals("B", saved.getAllValues().get(1).getChannelId());
+    }
 
     @AfterEach
     void clearContext() {
@@ -81,6 +109,24 @@ class TkOpenTiktokAuthServiceTest {
         verify(fixture.adapter).exchangeCode("qr-code", null);
         verify(fixture.connectionMapper).insert(any(TkOpenTiktokConnectionDO.class));
         verify(fixture.callbacks).enqueue(eq("client_a"), eq("authorization.completed"), eq("CONNECTION"), any(), any());
+    }
+
+    @Test
+    void renewalDoesNotReplaceTheTikTokIdentityOfAConnection() {
+        QrFixture f = new QrFixture("confirmed", "ticket-expected");
+        f.session.setExternalAccountId("existing");
+        TkOpenTiktokConnectionDO existing = TkOpenTiktokConnectionDO.builder()
+                .openId("original-id").accessTokenCipher("original-token").build();
+        when(f.connectionMapper.selectByClientAndExternalAccountId("client_a", "existing")).thenReturn(existing);
+        when(f.adapter.exchangeCode("qr-code", null)).thenReturn(
+                new TkOpenPublishPlatformAdapter.OAuthTokenResult(true, "access", "refresh",
+                        3600L, 7200L, "user.info.basic", "other-id", null, null));
+        when(f.adapter.queryUserInfo("access")).thenReturn(
+                new TkOpenPublishPlatformAdapter.PlatformUser(true, "other-id", "Name", "user", null, null));
+        assertEquals("FAILED", f.service.getSession("auth_qr").getStatus());
+        assertEquals("original-id", existing.getOpenId());
+        assertEquals("original-token", existing.getAccessTokenCipher());
+        verify(f.connectionMapper, never()).updateById(any(TkOpenTiktokConnectionDO.class));
     }
 
     @Test

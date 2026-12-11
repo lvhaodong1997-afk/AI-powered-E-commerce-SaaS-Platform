@@ -27,6 +27,7 @@ public class TkOpenTiktokAuthSessionDO extends BaseDO {
     private String externalAccountId;
     private String clientState;
     private String authMode;
+    private String channelId;
     private String oauthState;
     private String clientTicket;
     private String qrcodeToken;

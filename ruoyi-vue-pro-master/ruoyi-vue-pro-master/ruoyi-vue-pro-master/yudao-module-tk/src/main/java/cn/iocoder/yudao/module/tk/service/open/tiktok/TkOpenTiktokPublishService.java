@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.tk.dal.mysql.openapi.*;
 import cn.iocoder.yudao.module.tk.framework.openapi.*;
 import cn.iocoder.yudao.module.tk.service.open.api.TkOpenApiCallbackService;
 import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenPublishPlatformAdapter;
+import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenTiktokPlatformAdapter;
+import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokChannelService;
 import cn.iocoder.yudao.module.tk.service.open.platform.TkOpenPublishPlatformRegistry;
 import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokApiClient;
 import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokMediaTransfer;
@@ -272,17 +274,18 @@ public class TkOpenTiktokPublishService {
         boolean scheduled = scheduledAt != null;
         long strictAccounts = pullSourceResolver != null && pullSourceResolver.isStrictEnabled()
                 ? connections.stream().filter(connection -> pullSourceResolver.isStrictCandidate(
-                        media.getFileUrl(), connection.getId(), platform().verifiedPullDomain())).count() : 0;
+                        media.getFileUrl(), connection.getId(), platform(connection).verifiedPullDomain())).count() : 0;
         if (!dualBucketEnabled() && strictAccounts > 0 && strictAccounts != connections.size())
             throw TkOpenApiException.badRequest("PULL_ACCOUNT_POLICY_MIXED", "直拉白名单内外账号请分开创建发布任务");
         boolean strictPull = dualBucketEnabled() || strictAccounts > 0;
         if ("PHOTO".equals(mediaType) && scheduled) {
             for (TkOpenTiktokMediaDO photo : photoMedia) validatePullSchedule(photo, scheduleTime);
         } else if (strictPull && scheduled) validatePullSchedule(media, scheduleTime);
-        boolean preferPull = strictPull || pullSourceResolver != null && connections.stream().anyMatch(connection ->
-                scheduled
-                        ? pullSourceResolver.resolve(media.getFileUrl(), connection.getId(), platform().verifiedPullDomain()).isEligible()
-                        : pullSourceResolver.isCandidate(media.getFileUrl(), connection.getId(), platform().verifiedPullDomain()));
+        boolean preferPull = strictPull || pullSourceResolver != null && (scheduled
+                ? connections.stream().allMatch(connection -> pullSourceResolver.resolve(media.getFileUrl(),
+                        connection.getId(), platform(connection).verifiedPullDomain()).isEligible())
+                : connections.stream().anyMatch(connection -> pullSourceResolver.isCandidate(media.getFileUrl(),
+                        connection.getId(), platform(connection).verifiedPullDomain())));
         if (scheduled && !preferPull) {
             if (mediaService == null) {
                 throw TkOpenApiException.unavailable("MEDIA_SERVICE_UNAVAILABLE", "scheduled media service is unavailable");
@@ -348,6 +351,7 @@ public class TkOpenTiktokPublishService {
             detailMapper.insert(TkOpenTiktokPublishDetailDO.builder()
                     .detailId(TkOpenApiIds.next("detail"))
                     .taskId(task.getTaskId()).clientId(clientId).connectionId(connection.getConnectionId())
+                    .channelId(TkTiktokChannelService.stored(connection.getChannelId()))
                     .accountName(StrUtil.blankToDefault(connection.getDisplayName(), connection.getUsername()))
                     .status(scheduled ? "SCHEDULED" : "PENDING")
                     .tiktokStatus(scheduled ? "SCHEDULED" : "LOCAL_PENDING").metricsStatus("WAITING_PUBLISH")
@@ -519,7 +523,7 @@ public class TkOpenTiktokPublishService {
         }
 
         try {
-            TkOpenPublishPlatformAdapter adapter = platform();
+            TkOpenPublishPlatformAdapter adapter = platform(connection);
             String token = validAccessToken(connection, adapter, false);
             TkOpenPublishPlatformAdapter.VideoMetricsResult result = adapter.queryVideoMetrics(
                     token, detail.getPublicPostId());
@@ -616,7 +620,7 @@ public class TkOpenTiktokPublishService {
                 continue;
             }
             try {
-                TkOpenPublishPlatformAdapter adapter = platform();
+                TkOpenPublishPlatformAdapter adapter = platform(connection);
                 String token = validAccessToken(connection, adapter, false);
                 for (int offset = 0; offset < details.size(); offset += 20) {
                     List<TkOpenTiktokPublishDetailDO> chunk = details.subList(offset,
@@ -1020,7 +1024,7 @@ public class TkOpenTiktokPublishService {
                     : mediaMapper.selectByClientAndMediaId(detail.getClientId(), task.getMediaId());
             if (task == null || connection == null || media == null) throw new IllegalStateException("publish resource no longer exists");
             if (isPhoto(task)) validatePhotoScope(connection.getScopes(), task.getPostMode());
-            TkOpenPublishPlatformAdapter adapter = platform();
+            TkOpenPublishPlatformAdapter adapter = platform(connection, detail);
             String token = validAccessToken(connection, adapter, false);
             TkOpenPublishPlatformAdapter.CreatorCapabilities creator;
             if ("UPLOAD_TO_INBOX".equals(task.getPostMode())) {
@@ -1307,7 +1311,7 @@ public class TkOpenTiktokPublishService {
             }
             TkOpenTiktokConnectionDO connection = connectionMapper.selectByClientAndConnectionId(detail.getClientId(), detail.getConnectionId());
             if (connection == null || StrUtil.isBlank(detail.getPublishId())) return;
-            TkOpenPublishPlatformAdapter adapter = platform();
+            TkOpenPublishPlatformAdapter adapter = platform(connection, detail);
             if (requestBudget != null && !requestBudget.tryAcquireStatus(adapter.applicationKey(), connection.getOpenId())) return;
             String token = validAccessToken(connection, adapter, false);
             TkOpenPublishPlatformAdapter.PublishStatusResult status = adapter.fetchPostStatus(token, detail.getPublishId());
@@ -1374,7 +1378,7 @@ public class TkOpenTiktokPublishService {
                         throw new IllegalStateException("Recovery media differs from the original upload");
                     TkOpenTiktokConnectionDO connection = connectionMapper.selectByClientAndConnectionId(
                             currentDetail.getClientId(), currentDetail.getConnectionId());
-                    TkOpenPublishPlatformAdapter adapter = platform();
+                    TkOpenPublishPlatformAdapter adapter = platform(connection, detail);
                     requireStatusBudget(adapter, connection.getOpenId());
                     String uploadAccessToken = validAccessToken(connection, adapter, false);
                     TkOpenPublishPlatformAdapter.PublishStatusResult current = adapter.fetchPostStatus(
@@ -1446,7 +1450,7 @@ public class TkOpenTiktokPublishService {
             TkOpenTiktokConnectionDO connection = connectionMapper.selectByClientAndConnectionId(
                     detail.getClientId(), detail.getConnectionId());
             if (connection == null || StrUtil.isBlank(detail.getPublishId())) return false;
-            TkOpenPublishPlatformAdapter adapter = platform();
+            TkOpenPublishPlatformAdapter adapter = platform(connection, detail);
             requireStatusBudget(adapter, connection.getOpenId());
             TkOpenPublishPlatformAdapter.PublishStatusResult status = adapter.fetchPostStatus(
                     validAccessToken(connection, adapter, false), detail.getPublishId());
@@ -2002,7 +2006,16 @@ public class TkOpenTiktokPublishService {
     }
 
     private String currentClient() { return TkOpenApiContext.getRequiredPrincipal().getClientId(); }
-    private TkOpenPublishPlatformAdapter platform() { return platformRegistry.getRequired("TIKTOK"); }
+    private TkOpenPublishPlatformAdapter platform(TkOpenTiktokConnectionDO connection) {
+        return TkOpenTiktokPlatformAdapter.onChannel(platformRegistry.getRequired("TIKTOK"), connection.getChannelId());
+    }
+
+    private TkOpenPublishPlatformAdapter platform(TkOpenTiktokConnectionDO connection, TkOpenTiktokPublishDetailDO detail) {
+        if (!TkTiktokChannelService.stored(connection.getChannelId()).equals(TkTiktokChannelService.stored(detail.getChannelId()))) {
+            throw new IllegalStateException("TikTok connection does not match the publishing channel");
+        }
+        return platform(connection);
+    }
     private boolean defaultBool(Boolean value, boolean fallback) { return value == null ? fallback : value; }
     private int defaultInt(Integer value) { return value == null ? 0 : value; }
     private boolean isSuccess(String status) { return "PUBLISH_COMPLETE".equals(status); }

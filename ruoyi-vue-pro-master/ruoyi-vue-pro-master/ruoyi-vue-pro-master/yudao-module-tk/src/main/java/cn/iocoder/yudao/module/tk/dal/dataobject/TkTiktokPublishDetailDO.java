@@ -29,6 +29,7 @@ public class TkTiktokPublishDetailDO extends TenantBaseDO {
     private Long uploadedVideoId;
     private String sourceType;
     private Long accountId;
+    private String channelId;
     private String accountDisplayName;
     private String publishId;
     private String publishUrl;

@@ -24,6 +24,7 @@ public class TkTiktokWebhookEventDO extends BaseDO {
     private Long id;
 
     private String eventId;
+    private String channelId;
     private String clientKey;
     private String userOpenId;
     private String eventType;
