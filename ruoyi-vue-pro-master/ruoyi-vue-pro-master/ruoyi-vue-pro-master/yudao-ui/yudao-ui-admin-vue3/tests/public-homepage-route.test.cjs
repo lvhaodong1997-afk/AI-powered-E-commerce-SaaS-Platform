@@ -25,6 +25,27 @@ const staticPrivacyPolicySource = fs.readFileSync(
   path.join(publicDir, 'privacy-policy.html'),
   'utf8'
 )
+const youtubeDisclosure = (source) =>
+  source.match(/<h2>\d+\. Google and YouTube Data<\/h2>[\s\S]*?(?=<h2>)/)?.[0]
+for (const source of [privacyPolicySource, staticPrivacyPolicySource]) {
+  const section = youtubeDisclosure(source)
+  assert.ok(section, 'the public privacy policy must disclose Google and YouTube data use')
+  assert.match(section, /youtube\.readonly/)
+  assert.match(section, /youtube\.upload/)
+  assert.match(section, /href="https:\/\/policies\.google\.com\/privacy"/)
+  assert.match(section, /href="https:\/\/myaccount\.google\.com\/permissions"/)
+  assert.match(section, /href="\/data-deletion"/)
+}
+const normalizeDisclosure = (source) =>
+  youtubeDisclosure(source)
+    .replace(/\s+/g, ' ')
+    .replace(/\s*<p>\s*/g, '<p>')
+    .replace(/\s*<\/p>/g, '</p>')
+    .trim()
+assert.equal(
+  normalizeDisclosure(privacyPolicySource),
+  normalizeDisclosure(staticPrivacyPolicySource)
+)
 const staticTermsOfServiceSource = fs.readFileSync(
   path.join(publicDir, 'terms-of-service.html'),
   'utf8'
