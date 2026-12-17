@@ -71,3 +71,15 @@ OSS 模式：向 `uploadUrl` 发送 multipart 表单，依次放入 `key=objectK
 ## 上线条件
 
 更改 Google OAuth redirect URI 时须在 Google 控制台登记完全一致的 HTTPS 地址。首次联调先授权测试频道，并经用户确认后使用 `private` 做真实上传验证。测试模式或未完成适用的审核时，不承诺公开视频发布。
+
+## 作品数据（只读）
+
+以下接口沿用 `youtube.publish` 和已签名 `workspaceId`。只接受当前调用方和工作区的成功任务 ID，不接受任意视频 ID。基础快照使用已有的 `youtube.readonly`。
+
+| 方法与后缀 | 结果 |
+| --- | --- |
+| `GET /publish/tasks/{taskId}/video` | 实际可见性、上传状态、公开或计划时间、封面、时长以及播放、点赞、评论计数。未知字段为 `null`，不等于零。 |
+| `GET /publish/tasks/{taskId}/report` | `kind` 为 `daily`、`retention`、`traffic`、`country`、`device`、`audience` 或 `shares`；`days` 为 7、28 或 90。返回 YouTube 的日期、列与行，非实时。 |
+| `GET /publish/tasks/{taskId}/comments` | `pageToken` 翻页；传当前作品的 `parentId` 查询回复。关闭评论时返回 `COMMENTS_DISABLED`。 |
+
+分析和评论各自依赖 OAuth 审核与频道授权。审核和隐私页面发布后，再按需启用 `TK_YOUTUBE_ANALYTICS_CONSENT_ENABLED` (`yt-analytics.readonly`) 和 `TK_YOUTUBE_COMMENTS_CONSENT_ENABLED` (`youtube.force-ssl`) 并让用户重新授权同一频道。默认不请求新权限。缺少数据或权限不更改已有任务状态，也不会提交或重试作品。

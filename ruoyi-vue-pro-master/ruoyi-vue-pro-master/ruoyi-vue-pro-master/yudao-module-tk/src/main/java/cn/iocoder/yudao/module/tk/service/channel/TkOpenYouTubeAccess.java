@@ -20,6 +20,11 @@ public class TkOpenYouTubeAccess {
 
     public boolean isEnabled() { return settings.isEnabled() && channels.ready(TkChannelProperties.YOUTUBE); }
 
+    String insightScopes() {
+        return (settings.isAnalyticsConsentEnabled() ? " https://www.googleapis.com/auth/yt-analytics.readonly" : "")
+                + (settings.isCommentsConsentEnabled() ? " https://www.googleapis.com/auth/youtube.force-ssl" : "");
+    }
+
     public void requireEnabled() {
         if (!isEnabled()) throw TkOpenApiException.unavailable("YOUTUBE_OPEN_API_DISABLED", "YouTube OpenAPI is not configured or enabled");
     }
@@ -77,6 +82,8 @@ public class TkOpenYouTubeAccess {
     @Data @Component @ConfigurationProperties(prefix = "tk.youtube-open-api")
     public static class Settings {
         private boolean enabled;
+        private boolean analyticsConsentEnabled;
+        private boolean commentsConsentEnabled;
         private String redirectUri;
     }
 }

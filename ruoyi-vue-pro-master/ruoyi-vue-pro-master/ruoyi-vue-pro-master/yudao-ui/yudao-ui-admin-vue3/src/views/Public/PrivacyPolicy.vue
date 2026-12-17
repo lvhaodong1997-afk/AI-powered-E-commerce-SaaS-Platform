@@ -49,6 +49,14 @@
           settings, such as title, description, and visibility, to YouTube to carry out your request.
         </p>
         <p>
+          With the channel owner's permission, we also use <code>youtube.readonly</code> to read
+          video visibility, timestamps, metadata and basic counts; <code>youtube.force-ssl</code>
+          to read available comments and replies; and <code>yt-analytics.readonly</code> to read
+          non-monetary performance reports. The connected publishing application receives these
+          results for authorized workspace users. ClipForge Studio does not use these features to
+          write comments or access revenue data.
+        </p>
+        <p>
           We store the channel ID and name, connection status, and token expiry with the connected
           workspace. We encrypt access and refresh tokens at rest and use them to maintain the
           connection and carry out YouTube requests. We store publishing results, such as the

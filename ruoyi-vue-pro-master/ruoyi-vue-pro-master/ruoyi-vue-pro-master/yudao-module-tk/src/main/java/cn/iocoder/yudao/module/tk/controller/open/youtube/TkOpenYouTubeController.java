@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiResponse;
 import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubeAccess;
 import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubeAuthService;
 import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubePublishService;
+import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubeInsightsService;
 import cn.iocoder.yudao.module.tk.service.open.youtube.TkOpenYouTubeMediaService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,28 @@ public class TkOpenYouTubeController {
     private final TkOpenYouTubeAuthService auth;
     private final TkOpenYouTubeMediaService media;
     private final TkOpenYouTubePublishService publish;
+    private final TkOpenYouTubeInsightsService insights;
+
+    @ApiAccessLog(enable = false)
+    @GetMapping("/publish/tasks/{taskId}/video")
+    public TkOpenApiResponse<Map<String, Object>> video(@PathVariable("taskId") String id) {
+        return TkOpenApiResponse.success(insights.video(id));
+    }
+
+    @ApiAccessLog(enable = false)
+    @GetMapping("/publish/tasks/{taskId}/report")
+    public TkOpenApiResponse<Map<String, Object>> report(@PathVariable("taskId") String id,
+            @RequestParam("kind") String kind, @RequestParam(value = "days", defaultValue = "28") int days) {
+        return TkOpenApiResponse.success(insights.report(id, kind, days));
+    }
+
+    @ApiAccessLog(enable = false)
+    @GetMapping("/publish/tasks/{taskId}/comments")
+    public TkOpenApiResponse<Map<String, Object>> comments(@PathVariable("taskId") String id,
+            @RequestParam(value = "pageToken", required = false) String page,
+            @RequestParam(value = "parentId", required = false) String parent) {
+        return TkOpenApiResponse.success(insights.comments(id, page, parent));
+    }
 
     @ApiAccessLog(enable = false)
     @PostMapping("/auth/sessions")

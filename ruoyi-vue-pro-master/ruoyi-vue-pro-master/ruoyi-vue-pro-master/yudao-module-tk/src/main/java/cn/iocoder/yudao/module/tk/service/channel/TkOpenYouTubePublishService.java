@@ -79,6 +79,13 @@ public class TkOpenYouTubePublishService {
         return result(requireTask(access.requireClient(PERMISSION), access.workspaceId(), id, false));
     }
 
+    Task requireInsightTask(String id) {
+        Task task = requireTask(access.requireClient(PERMISSION), access.workspaceId(), id, false);
+        if (!"SUCCESS".equals(task.status) || task.youtubeVideoId == null || !task.youtubeVideoId.matches("[A-Za-z0-9_-]{11}"))
+            throw TkOpenApiException.conflict("YOUTUBE_VIDEO_NOT_READY", "processed YouTube video is not available");
+        return task;
+    }
+
     @Transactional
     public Map<String, Object> retry(String id) {
         Task task = requireTask(access.requireClient(PERMISSION), access.workspaceId(), id, true);

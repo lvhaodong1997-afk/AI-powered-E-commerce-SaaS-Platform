@@ -22,6 +22,10 @@ class TkChannelOAuthClient {
     private final TkChannelHttp http;
 
     String authorization(String channel, TkChannelProperties.Credentials cfg, String state, String verifier) {
+        return authorization(channel, cfg, state, verifier, "");
+    }
+
+    String authorization(String channel, TkChannelProperties.Credentials cfg, String state, String verifier, String additionalScopes) {
         boolean x = TkChannelProperties.X.equals(channel);
         UriComponentsBuilder url = UriComponentsBuilder.fromHttpUrl(x ? "https://x.com/i/oauth2/authorize"
                 : "https://accounts.google.com/o/oauth2/v2/auth")
@@ -29,7 +33,7 @@ class TkChannelOAuthClient {
                 .queryParam("redirect_uri", "{redirect}").queryParam("scope", "{scope}")
                 .queryParam("state", state).queryParam("code_challenge", challenge(verifier)).queryParam("code_challenge_method", "S256");
         if (!x) url.queryParam("access_type", "offline").queryParam("prompt", "consent select_account");
-        return url.encode().buildAndExpand(cfg.getRedirectUri(), x ? X_SCOPE : YT_SCOPE).toUriString();
+        return url.encode().buildAndExpand(cfg.getRedirectUri(), x ? X_SCOPE : YT_SCOPE + additionalScopes).toUriString();
     }
 
     JsonNode exchange(String channel, TkChannelProperties.Credentials cfg, String code, String verifier) {

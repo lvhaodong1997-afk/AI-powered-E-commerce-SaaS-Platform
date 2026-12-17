@@ -69,7 +69,9 @@ public class TkOpenYouTubeAuthService {
                 BeanPropertyRowMapper.newInstance(Session.class), id, hash(ticket)));
         if (row == null || !access.allowed(row.clientId, "youtube.auth")) throw invalidLaunch();
         String state = "yto_" + random(), verifier = random();
-        String authorization = oauth.authorization(YOUTUBE, cfg, state, verifier);
+        String scopes = access.insightScopes();
+        String authorization = scopes == null || scopes.isEmpty() ? oauth.authorization(YOUTUBE, cfg, state, verifier)
+                : oauth.authorization(YOUTUBE, cfg, state, verifier, scopes);
         if (db.update("UPDATE " + SESSIONS + " SET state_hash=?,verifier_cipher=? WHERE id=? AND state_hash IS NULL AND status='PENDING' AND expire_time>?",
                 hash(state), cipher.encrypt(verifier, sessionContext(id)), row.id, LocalDateTime.now()) != 1) throw invalidLaunch();
         return URI.create(authorization);
@@ -87,6 +89,13 @@ public class TkOpenYouTubeAuthService {
                 fail = "YOUTUBE_AUTH_DENIED";
             } else {
                 JsonNode result = oauth.exchange(YOUTUBE, access.credentials(), code, cipher.decrypt(row.verifierCipher, sessionContext(row.sessionId)));
+                if (result.hasNonNull("scope")) {
+                    List<String> granted = Arrays.asList(result.path("scope").asText().split(" +"));
+                    if (!granted.contains("https://www.googleapis.com/auth/youtube.force-ssl")
+                            && !(granted.contains("https://www.googleapis.com/auth/youtube.upload")
+                            && granted.contains("https://www.googleapis.com/auth/youtube.readonly")))
+                        throw new IllegalArgumentException("Required YouTube scopes were not granted");
+                }
                 String token = required(result, "access_token"), refresh = required(result, "refresh_token");
                 JsonNode profile = oauth.account(YOUTUBE, token);
                 String channel = required(profile, "id"), title = required(profile.path("snippet"), "title");
@@ -160,8 +169,8 @@ public class TkOpenYouTubeAuthService {
             String refresh = required(token, "refresh");
             JsonNode renewed = oauth.refresh(YOUTUBE, access.credentials(), refresh);
             String next = required(renewed, "access_token");
-            db.update("UPDATE " + CONNECTIONS + " SET token_cipher=?,token_expires_at=? WHERE id=?",
-                    encrypt(next, renewed.path("refresh_token").asText(refresh), context), expires(renewed), row.id);
+            db.update("UPDATE " + CONNECTIONS + " SET token_cipher=?,token_expires_at=? WHERE id=? AND status='AUTHORIZED' AND token_cipher=?",
+                    encrypt(next, renewed.path("refresh_token").asText(refresh), context), expires(renewed), row.id, row.tokenCipher);
             return next;
         } catch (TkSocialPlatformException ex) {
             if ("CHANNEL_HTTP_400".equals(ex.getCode()) || ex.isReauthRequired()) throw expire(row);
@@ -170,7 +179,7 @@ public class TkOpenYouTubeAuthService {
     }
 
     TkOpenApiException expire(Connection row) {
-        db.update("UPDATE " + CONNECTIONS + " SET status='EXPIRED',token_cipher=NULL,token_expires_at=NULL WHERE id=?", row.id);
+        db.update("UPDATE " + CONNECTIONS + " SET status='EXPIRED',token_cipher=NULL,token_expires_at=NULL WHERE id=? AND status='AUTHORIZED' AND token_cipher=?", row.id, row.tokenCipher);
         return disabledConnection();
     }
 

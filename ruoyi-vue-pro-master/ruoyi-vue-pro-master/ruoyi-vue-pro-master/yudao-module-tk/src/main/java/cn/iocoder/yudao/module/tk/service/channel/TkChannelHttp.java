@@ -30,7 +30,7 @@ class TkChannelHttp {
         if ("https".equalsIgnoreCase(target.getScheme())
                 && (target.getPort() == -1 || target.getPort() == 443) && target.getUserInfo() == null
                 && ("api.x.com".equalsIgnoreCase(host) || "oauth2.googleapis.com".equalsIgnoreCase(host)
-                || "www.googleapis.com".equalsIgnoreCase(host))) {
+                || "www.googleapis.com".equalsIgnoreCase(host) || "youtubeanalytics.googleapis.com".equalsIgnoreCase(host))) {
             return TkSocialHttpTransport.proxy(social);
         }
         return Proxy.NO_PROXY;
@@ -57,7 +57,13 @@ class TkChannelHttp {
                 try (OutputStream output = connection.getOutputStream()) { output.write(body); }
             }
             int status = connection.getResponseCode();
-            if (status != 308 && (status < 200 || status >= 300)) throw failure(status, uncertainWrite);
+            if (status != 308 && (status < 200 || status >= 300)) {
+                if (status == 403 && "www.googleapis.com".equals(target.getHost())
+                        && "/youtube/v3/commentThreads".equals(target.getPath()) && commentsDisabled(connection)) {
+                    throw new TkSocialPlatformException("YOUTUBE_COMMENTS_DISABLED", "YouTube comments are disabled", false, false, false);
+                }
+                throw failure(status, uncertainWrite);
+            }
             String location = connection.getHeaderField("Location");
             String range = connection.getHeaderField("Range");
             if (status == 308) return new Response(status, location, range, JSON.createObjectNode());
@@ -80,6 +86,19 @@ class TkChannelHttp {
         String result = TkChannelProtocol.failureState(status, write);
         return new TkSocialPlatformException("CHANNEL_HTTP_" + status, "Platform request failed (" + status + ")",
                 "PENDING".equals(result), "REAUTH_REQUIRED".equals(result), "UNKNOWN".equals(result));
+    }
+
+    private static boolean commentsDisabled(HttpURLConnection connection) {
+        try (InputStream input = connection.getErrorStream()) {
+            if (input == null) return false;
+            JsonNode error = JSON.readTree(bounded(input, 16384));
+            if (error == null) return false;
+            for (JsonNode cause : error.path("error").path("errors"))
+                if ("commentsDisabled".equals(cause.path("reason").asText())) return true;
+        } catch (IOException ignored) {
+            // Do not forward or log Google's raw error body.
+        }
+        return false;
     }
 
     static byte[] bounded(InputStream input, int limit) throws IOException {
