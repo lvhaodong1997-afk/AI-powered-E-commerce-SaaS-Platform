@@ -1,5 +1,7 @@
 # YouTube OpenAPI 接入指南
 
+外部合作方先看 [三渠道发布联调指南](social-publishing-partner-integration.md)；本页用于核对 YouTube 专属参数。
+
 ## 开通与签名
 
 生产基地址：`https://tkassetplant.fnn.net.cn`。以下接口统一加前缀 `/admin-api/tk/open/v1/youtube`。
@@ -79,7 +81,9 @@ OSS 模式：向 `uploadUrl` 发送 multipart 表单，依次放入 `key=objectK
 | 方法与后缀 | 结果 |
 | --- | --- |
 | `GET /publish/tasks/{taskId}/video` | 实际可见性、上传状态、公开或计划时间、封面、时长以及播放、点赞、评论计数。未知字段为 `null`，不等于零。 |
-| `GET /publish/tasks/{taskId}/report` | `kind` 为 `daily`、`retention`、`traffic`、`country`、`device`、`audience` 或 `shares`；`days` 为 7、28 或 90。返回 YouTube 的日期、列与行，非实时。 |
-| `GET /publish/tasks/{taskId}/comments` | `pageToken` 翻页；传当前作品的 `parentId` 查询回复。关闭评论时返回 `COMMENTS_DISABLED`。 |
+| `GET /publish/tasks/{taskId}/report` | `kind` 必填，为 `daily`、`retention`、`traffic`、`country`、`device`、`audience` 或 `shares`；`days` 为 7、28 或 90，默认 28。返回 YouTube 的日期、列与行，非实时。 |
+| `GET /publish/tasks/{taskId}/comments` | `pageToken` 翻页；传当前作品的顶层评论 `parentId` 查询回复。关闭评论时返回 `data.state=COMMENTS_DISABLED`。 |
+
+业务成功时按 `data.state` 处理：`AVAILABLE` 表示有数据，`EMPTY` 表示报表或评论无数据，`NOT_PERMITTED` 表示平台未授权，`UNAVAILABLE` 表示作品或数据不可用。`YOUTUBE_VIDEO_NOT_READY` 表示任务还没有可查询的作品；`YOUTUBE_INSIGHT_FILTER_INVALID` 表示过滤参数不合法。过滤参数与 `workspaceId` 一起签名。
 
 分析和评论各自依赖 OAuth 审核与频道授权。审核和隐私页面发布后，再按需启用 `TK_YOUTUBE_ANALYTICS_CONSENT_ENABLED` (`yt-analytics.readonly`) 和 `TK_YOUTUBE_COMMENTS_CONSENT_ENABLED` (`youtube.force-ssl`) 并让用户重新授权同一频道。默认不请求新权限。缺少数据或权限不更改已有任务状态，也不会提交或重试作品。

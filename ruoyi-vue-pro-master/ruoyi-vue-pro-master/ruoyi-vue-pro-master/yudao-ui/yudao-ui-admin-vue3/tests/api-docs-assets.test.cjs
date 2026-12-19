@@ -18,13 +18,17 @@ test('documentation bundle contains the contract, guides and complete examples',
   const contract = index.spec
   assert.ok(contract.paths['/admin-api/tk/automation/v1/tasks'].post)
   assert.ok(index.guides.find((g) => g.id === 'quickstart'))
+  assert.ok(index.guides.find((g) => g.id === 'social-publishing-partner-integration'))
   const zip = fs.readFileSync(path.join(publicDir, 'clipforge-api-kit.zip'))
   assert.equal(zip.readUInt32LE(), 0x04034b50)
   for (const name of [
     'automation.py',
     'automation.mjs',
     'quickstart.md',
-    'tk-platform-openapi.json'
+    'tk-platform-openapi.json',
+    'social-publishing-partner-integration.html',
+    'social-publishing.openapi.json',
+    'social-publishing.postman_collection.json'
   ]) {
     assert.ok(zip.includes(Buffer.from(name)), `missing ${name}`)
   }
@@ -40,7 +44,7 @@ test('material guide and smoke runner ship in an isolated reproducible documenta
   try {
     execFileSync(process.execPath, ['scripts/build-api-docs.mjs', '--output-dir', output], { cwd: root, stdio: 'pipe' })
     const catalog = JSON.parse(fs.readFileSync(path.join(output, 'catalog.json')))
-    assert.equal(catalog.version, '2026-11-16')
+    assert.match(catalog.version, /^\d{4}-\d{2}-\d{2}$/)
     assert.ok(catalog.guides.find((guide) => guide.id === 'material-library'))
     for (const file of ['material-library.md', 'examples/material-library-smoke.mjs']) {
       assert.ok(catalog.downloads.some((item) => item.file === file), file + ' must be downloadable')

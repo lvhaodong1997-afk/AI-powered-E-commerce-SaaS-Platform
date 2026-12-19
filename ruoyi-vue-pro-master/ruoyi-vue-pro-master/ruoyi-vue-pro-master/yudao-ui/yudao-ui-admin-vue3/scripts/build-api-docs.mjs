@@ -41,9 +41,15 @@ const guides = [
     file: 'tiktok-business-publishing.md'
   },
   {
+    id: 'social-publishing-partner-integration',
+    title: 'YouTube、Facebook、Instagram 合作方接入',
+    hint: '调用方开通、授权、素材上传、异步发布与回调',
+    file: 'social-publishing-partner-integration.md'
+  },
+  {
     id: 'youtube-publishing',
     title: 'YouTube 发布接入',
-    hint: '频道授权、视频上传、异步发布与重试',
+    hint: '频道授权、视频上传、异步发布、重试与作品数据',
     file: 'youtube-publishing.md'
   },
   {
@@ -60,6 +66,9 @@ const guides = [
   }
 ]
 const downloads = [
+  { file: 'social-publishing-partner-integration.html', title: '三渠道联调指南', detail: '可离线打开的合作方指南' },
+  { file: 'social-publishing.openapi.json', title: '三渠道 OpenAPI', detail: 'YouTube、Facebook、Instagram 机器契约' },
+  { file: 'social-publishing.postman_collection.json', title: '三渠道 Postman 集合', detail: 'HMAC 联调示例，写操作默认关闭' },
   { file: 'material-library.md', title: '素材库管理指南', detail: '库管理、单文件与 OSS / 本地分片上传' },
   { file: 'examples/material-library-smoke.mjs', title: '素材库 Smoke 示例', detail: '显式执行测试写入、上传和可用状态验证' },
   {
@@ -111,7 +120,7 @@ const spec = JSON.parse(files.get('tk-platform-openapi.json').toString())
 if (!spec.paths?.['/admin-api/tk/automation/v1/tasks']?.post)
   throw Error('自动出片契约缺失，拒绝生成不完整接入包')
 const catalog = {
-  version: '2026-12-02',
+  version: '2026-12-18',
   spec,
   guides: guides.map((item) => ({ ...item, content: files.get(item.file).toString() })),
   downloads

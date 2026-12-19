@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipForge 合作方开放 API：YouTube、Facebook、Instagram</title>
+<style>
+:root { --radius: 10px; }
+html[data-theme="dark"] {
+  --bg:#0f1420; --panel:#151c2b; --panel2:#1b2436; --text:#e6edf7; --muted:#93a3bd;
+  --border:#2a3650; --accent:#5ea8ff; --accent2:#7ee0c0; --code:#0b101a; --mark:#ffd166;
+}
+html[data-theme="light"] {
+  --bg:#f6f8fc; --panel:#ffffff; --panel2:#f0f4fa; --text:#1a2436; --muted:#5b6b84;
+  --border:#dce4f0; --accent:#1668d6; --accent2:#087f6a; --code:#f2f5fa; --mark:#fff0a8;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text);
+  font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+a { color:var(--accent); text-decoration:none; }
+a:hover { text-decoration:underline; }
+.layout { display:flex; min-height:100vh; }
+.sidebar { width:290px; flex:0 0 290px; background:var(--panel); border-right:1px solid var(--border);
+  height:100vh; position:sticky; top:0; display:flex; flex-direction:column; }
+.brand { padding:20px 20px 14px; border-bottom:1px solid var(--border); }
+.brand b { display:block; font-size:16px; letter-spacing:.3px; }
+.brand span { color:var(--muted); font-size:12px; }
+.tools { padding:12px 14px; border-bottom:1px solid var(--border); display:flex; gap:8px; }
+#search { flex:1; min-width:0; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+  border-radius:8px; padding:7px 10px; font-size:13px; outline:none; }
+#search:focus { border-color:var(--accent); }
+#theme { background:var(--panel2); border:1px solid var(--border); color:var(--muted);
+  border-radius:8px; width:34px; cursor:pointer; font-size:14px; }
+.toc { overflow-y:auto; padding:10px 10px 40px; flex:1; }
+.toc-item { display:block; padding:5px 10px; border-radius:7px; color:var(--muted); font-size:13px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.toc-item:hover { background:var(--panel2); color:var(--text); text-decoration:none; }
+.toc-item.active { background:var(--panel2); color:var(--accent); font-weight:600; }
+.toc-item.lvl3 { padding-left:24px; font-size:12.5px; opacity:.88; }
+.toc-item.hidden { display:none; }
+.main { flex:1; min-width:0; }
+.content { max-width:960px; margin:0 auto; padding:36px 44px 120px; }
+h1 { font-size:30px; line-height:1.35; margin:0 0 24px; padding-bottom:18px; border-bottom:2px solid var(--accent); }
+h2 { font-size:22px; margin:52px 0 18px; padding-top:10px; border-top:1px solid var(--border); }
+h3 { font-size:18px; margin:32px 0 12px; color:var(--accent2); }
+h4 { font-size:15px; margin:24px 0 10px; }
+p { margin:12px 0; }
+hr { border:0; border-top:1px solid var(--border); margin:28px 0; }
+code { background:var(--panel2); border:1px solid var(--border); border-radius:5px;
+  padding:1px 5px; font-size:.88em; font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace; }
+pre.code { position:relative; background:var(--code); border:1px solid var(--border);
+  border-radius:var(--radius); padding:16px 18px; overflow-x:auto; margin:16px 0; }
+pre.code code { background:none; border:0; padding:0; font-size:13px; line-height:1.65; color:var(--text); }
+pre.code[data-lang]:not([data-lang=""])::before { content:attr(data-lang); position:absolute; top:8px; right:12px;
+  color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.6px; }
+.table-wrap { overflow-x:auto; margin:16px 0; border:1px solid var(--border); border-radius:var(--radius); }
+table { border-collapse:collapse; width:100%; font-size:13.5px; }
+th, td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--border); vertical-align:top; }
+th { background:var(--panel2); font-weight:600; white-space:nowrap; }
+tr:last-child td { border-bottom:0; }
+tbody tr:hover { background:var(--panel2); }
+blockquote { margin:16px 0; padding:10px 16px; background:var(--panel2);
+  border-left:3px solid var(--accent); border-radius:0 var(--radius) var(--radius) 0; color:var(--muted); }
+blockquote strong { color:var(--text); }
+ul, ol { padding-left:24px; margin:12px 0; }
+li { margin:5px 0; }
+.checkbox { color:var(--accent2); }
+@media (max-width: 900px) {
+  .sidebar { display:none; } .content { padding:24px 18px 80px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand"><b>TK 自动混剪 SaaS</b><span>合作方联调指南 · 2026-12-18</span></div>
+    <div class="tools">
+      <input id="search" type="search" placeholder="筛选目录… (Ctrl+K)" autocomplete="off">
+      <button id="theme" title="切换深色 / 浅色">◐</button>
+    </div>
+    <nav class="toc" id="toc"><a class="toc-item lvl2" href="#sec-2" data-id="sec-2">1. 开通与平台能力</a><a class="toc-item lvl2" href="#sec-3" data-id="sec-3">2. 签名与调用流程</a><a class="toc-item lvl2" href="#sec-4" data-id="sec-4">3. 授权与账号连接</a><a class="toc-item lvl2" href="#sec-5" data-id="sec-5">4. 上传素材</a><a class="toc-item lvl2" href="#sec-6" data-id="sec-6">5. 发布与查询</a><a class="toc-item lvl2" href="#sec-7" data-id="sec-7">6. YouTube 作品数据与回调</a></nav>
+  </aside>
+  <main class="main"><article class="content" id="content"><h1 id="sec-1">ClipForge 合作方开放 API：YouTube、Facebook、Instagram</h1>
+<p>版本 1.0 · 2026-12-18 · 适用于合作方后端、前端和联调人员。</p>
+<p>这份指南沿用 ClipForge TikTok 开放接口的接入方式：合作方（C 方）只调用 ClipForge（A 方），由 A 方处理 Google 或 Meta 的 OAuth、平台令牌和发布任务。下文描述已有接口，不代表已对当前合作方开通。开始前请 A 方确认三个渠道各自的目标环境和联调资格。</p>
+<p>配套交付：<a href="social-publishing.openapi.json">三渠道 OpenAPI JSON</a> · <a href="social-publishing.postman_collection.json">Postman 集合</a> · <a href="youtube-publishing.md">YouTube 字段参考</a> · <a href="meta-publishing.md">Facebook / Instagram 字段参考</a>。</p>
+<h2 id="sec-2">1. 开通与平台能力</h2>
+<p>生产候选基地址：<code>https://tkassetplant.fnn.net.cn</code>。双方先确认实际联调基地址。接口前缀为 <code>/admin-api/tk/open/v1/{platform}</code>，<code>platform</code> 只取 <code>youtube</code>、<code>facebook</code> 或 <code>instagram</code>。</p>
+<div class="table-wrap"><table><thead><tr><th>平台</th><th>调用方权限</th><th>连接类型</th><th>已实现内容类型</th><th>生产联调门槛</th></tr></thead><tbody><tr><td>YouTube</td><td><code>youtube.auth</code>、<code>youtube.publish</code></td><td>YouTube 频道</td><td>单条 MP4，<code>private</code>、<code>unlisted</code>、<code>public</code></td><td>先验证私密上传；实际可见性以作品查询或 YouTube Studio 为准。报表和评论另核权限。</td></tr><tr><td>Facebook</td><td><code>facebook.auth</code>、<code>facebook.publish</code></td><td>Facebook Page</td><td>纯文字、单张 JPEG、单条 MP4 Reel</td><td>A 方确认环境已启用，授权人有目标 Page 内容权限，且测试发布通过。</td></tr><tr><td>Instagram</td><td><code>instagram.auth</code>、<code>instagram.publish</code></td><td>Instagram 专业账号</td><td>单张 JPEG、单条 MP4 Reel，可带文案</td><td><code>instagram_business_content_publish</code> 复审并完成生产联调前，不向非测试用户承诺正式发布。</td></tr></tbody></table></div>
+<p>A 方从「开放 API → 新增调用方」给每家合作方单独创建 <code>clientId</code>、<code>clientSecret</code>，按需配置权限、限额、出口 IP 白名单和授权/发布回调；接收回调才需要 <code>callbackSecret</code>。真实密钥通过安全渠道单独交付。C 方后端从已验证的业务归属取得固定的小写 UUID 格式 <code>workspaceId</code>；不能信任浏览器随意指定的工作区，也不要每次请求生成新的工作区 ID。连接、素材和任务不跨调用方、工作区或平台使用。</p>
+<h2 id="sec-3">2. 签名与调用流程</h2>
+<p>所有服务端调用，包括 GET、无请求体的 POST 和二进制分片，都必须签名。必须在查询串中放一个且仅一个 <code>workspaceId</code>；YouTube 报表和评论可另带下文列出的过滤参数。浏览器授权跳转、平台回调和 OSS 直传不带 A 方签名头；不要把 <code>clientSecret</code> 交给前端。响应 <code>{code,msg,data,requestId}</code> 中只有 <code>code=0</code> 表示调用成功；查询时还要判断 <code>data.status</code> 或 <code>data.state</code>。</p>
+<pre class="code" data-lang="js"><code>import { createHash, createHmac, randomUUID } from 'node:crypto'
+
+async function tkRequest({ baseUrl, clientId, clientSecret, workspaceId, platform,
+  method, path, query = {}, body, bytes }) {
+  const search = new URLSearchParams({ ...query, workspaceId })
+  const target = `/admin-api/tk/open/v1/${platform}${path}?${search}`
+  const payload = bytes ?? (body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body), 'utf8'))
+  const ts = String(Math.floor(Date.now() / 1000))
+  const nonce = randomUUID()
+  const digest = createHash('sha256').update(payload).digest('hex')
+  const signature = createHmac('sha256', clientSecret)
+    .update([method, target, ts, nonce, digest].join('\n')).digest('base64')
+  const headers = {
+    'X-TK-Client-Id': clientId, 'X-TK-Timestamp': ts,
+    'X-TK-Nonce': nonce, 'X-TK-Signature': signature
+  }
+  if (bytes !== undefined) headers['Content-Type'] = 'application/octet-stream'
+  else if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const response = await fetch(new URL(target, baseUrl), {
+    method, headers, body: payload.length ? payload : undefined, redirect: 'error'
+  })
+  const result = await response.json()
+  if (!response.ok || result.code !== 0) {
+    throw Object.assign(new Error(result.msg || `HTTP ${response.status}`), {
+      code: result.code, requestId: result.requestId, status: response.status
+    })
+  }
+  return result.data
+}</code></pre>
+<p>签名原文是大写方法、发送的原始路径及查询串、Unix 秒时间戳、单次 nonce、请求体 SHA-256 小写十六进制，按 LF 拼接且无末尾换行。重复调用使用新时间戳/nonce，签名后不要重排查询参数或重新序列化请求体。</p>
+<p>使用 Postman 时，导入集合，在仅本地使用的环境填写 <code>baseUrl</code>、<code>clientId</code>、<code>clientSecret</code>、<code>workspaceId</code>、<code>platform</code>。关闭自动跟随重定向，逐条发送并将返回的 ID 填入环境。POST 默认跳过；核对测试账号后，在环境中把 <code>allowRequest</code> 设为将要发送的完整请求名，每次仅放行一个请求，发送前自动清除该设置。不使用一键运行，凭证不要随集合一起导出。</p>
+<pre class="code" data-lang="text"><code>C 方后端创建授权会话 → 用户浏览器登录并授权 → C 方后端查询会话
+  → Facebook 选 Page → 保存 connectionId → 上传素材取得 mediaId
+  → 提交发布任务并保存 taskId → 查询任务状态和平台作品 ID / 链接</code></pre>
+<h2 id="sec-4">3. 授权与账号连接</h2>
+<div class="table-wrap"><table><thead><tr><th>方法与路径</th><th>请求</th><th>成功后的下一步</th></tr></thead><tbody><tr><td><code>POST /auth/sessions</code></td><td>可发空请求体；YouTube 可传 <code>endUserId</code> 作为业务备注</td><td>保存 <code>authSessionId</code>、<code>expireTime</code>；YouTube 打开 <code>launchUrl</code>，Facebook/Instagram 打开 <code>authorizeUrl</code>。原样交给用户浏览器，不记录带票据的 URL。</td></tr><tr><td><code>GET /auth/sessions/{authSessionId}</code></td><td>无请求体</td><td>每 3–5 秒查询。<code>PENDING</code>/<code>EXCHANGING</code> 继续；<code>SUCCESS</code> 保存 <code>connectionId</code>；<code>FAILED</code>/<code>EXPIRED</code> 停止并重新发起。</td></tr><tr><td><code>POST /auth/sessions/{authSessionId}/select-page</code></td><td>仅 Facebook，在 <code>PAGES_READY</code> 时由用户从 <code>data.pages</code> 里选择，提交 <code>{"pageId":"123456"}</code></td><td>再查询至 <code>SUCCESS</code> 并保存 <code>connectionId</code>。</td></tr><tr><td><code>GET /connections</code></td><td>无请求体</td><td>查询当前工作区的连接；仅用 <code>AUTHORIZED</code> 连接发起发布。</td></tr><tr><td><code>DELETE /connections/{connectionId}</code></td><td>无请求体</td><td>解除当前绑定，不删除已经发布的作品。</td></tr><tr><td><code>POST /connections/{connectionId}/profile/refresh</code></td><td>仅 YouTube，无请求体</td><td>更新频道资料。</td></tr></tbody></table></div>
+<p>A 方负责平台 OAuth 回调。C 方不需要提供 Google 或 Meta redirect URI，也不要在 C 方调用平台回调接口。</p>
+<h2 id="sec-5">4. 上传素材</h2>
+<div class="table-wrap"><table><thead><tr><th>方法与路径</th><th>请求与结果</th></tr></thead><tbody><tr><td><code>POST /media/uploads</code></td><td>YouTube：<code>{"fileName":"sample.mp4","contentType":"video/mp4","fileSize":123456,"sha256":"&lt;整文件SHA-256&gt;"}</code>，其中 <code>sha256</code> 推荐填写。Meta：<code>{"contentType":"image/jpeg","fileSize":123456,"sha256":"&lt;整文件SHA-256&gt;"}</code>，<code>sha256</code> 必填；Reel 改用 <code>video/mp4</code>。返回 <code>uploadId</code> 和上传参数。</td></tr><tr><td><code>POST /media/uploads/{uploadId}/chunks/{chunkIndex}</code></td><td><code>LOCAL</code> 分片，从 0 开始，按响应里的 <code>chunkSize</code> 切分，最后一片可较短；签原始字节，禁止 Base64、multipart 或 JSON 封装。</td></tr><tr><td><code>GET /media/uploads/{uploadId}</code></td><td>查询上传进度、状态和最终 <code>mediaId</code>。</td></tr><tr><td><code>POST /media/uploads/{uploadId}/complete</code></td><td>Meta 发空请求体；YouTube 发 <code>{"fileSize":123456,"sha256":"&lt;初始化时的SHA-256&gt;"}</code>，未提供摘要时省略该字段。等到 <code>READY</code> 才使用 <code>mediaId</code>。</td></tr></tbody></table></div>
+<p>YouTube 若返回 <code>OSS</code>，按 <a href="youtube-publishing.md">YouTube 上传指南</a> 的表单字段直传，再签名调用 <code>complete</code>。Postman 集合覆盖授权、上传会话、完成、发布和查询；二进制分片用上面的 <code>tkRequest</code> 传 <code>bytes</code>，上传前用整文件计算摘要。Meta 当前限制：JPEG 8,000,000 字节，MP4 100,000,000 字节，分片 4 MiB。Facebook 纯文字跳过这一节。三平台都不要用任意外链代替 <code>mediaId</code>。</p>
+<p>本地分片示例：<code>fileName</code> 为本地文件路径，<code>fileSize</code> 为初始化时提交的字节数，<code>cfg</code> 包含第 2 节的连接参数，<code>plan</code> 为初始化上传返回的 <code>data</code>。只有 <code>plan.uploadMode === 'LOCAL'</code> 才执行。</p>
+<pre class="code" data-lang="js"><code>import { open } from 'node:fs/promises'
+
+const file = await open(fileName, 'r')
+try {
+  for (let i = 0; i &lt; plan.totalChunks; i++) {
+    const offset = i * plan.chunkSize
+    const bytes = Buffer.alloc(Math.min(plan.chunkSize, fileSize - offset))
+    let read = 0
+    while (read &lt; bytes.length) {
+      const { bytesRead } = await file.read(bytes, read, bytes.length - read, offset + read)
+      if (bytesRead === 0) throw new Error('Source file changed during upload')
+      read += bytesRead
+    }
+    await tkRequest({ ...cfg, method: 'POST', path: `/media/uploads/${plan.uploadId}/chunks/${i}`, bytes })
+  }
+} finally {
+  await file.close()
+}</code></pre>
+<h2 id="sec-6">5. 发布与查询</h2>
+<p><code>POST /publish/tasks</code> 下方三种请求选一种。首次验证仅使用获准的测试频道/Page/账号；YouTube 示例的可见性是私密。Meta 发布会创建实际帖子或 Reel。</p>
+<pre class="code" data-lang="json"><code>{"idempotencyKey":"partner-yt-001","connectionId":"&lt;youtubeConnectionId&gt;","mediaId":"&lt;youtubeMediaId&gt;","title":"Integration test","description":"Sample upload","privacyStatus":"private","madeForKids":false,"containsSyntheticMedia":false}</code></pre>
+<pre class="code" data-lang="json"><code>{"idempotencyKey":"partner-fb-001","connectionId":"&lt;facebookConnectionId&gt;","mediaType":"TEXT","text":"Integration test"}</code></pre>
+<pre class="code" data-lang="json"><code>{"idempotencyKey":"partner-ig-001","connectionId":"&lt;instagramConnectionId&gt;","mediaId":"&lt;instagramMediaId&gt;","mediaType":"IMAGE","text":"Integration test"}</code></pre>
+<p>Facebook/Instagram Reel 使用 <code>mediaType=VIDEO</code> 以及已上传的 MP4 <code>mediaId</code>。<code>idempotencyKey</code> 随请求体签名，可选 <code>Idempotency-Key</code> 请求头如有须一致。超时重发保持原 JSON 参数和业务键，只更新签名时间戳和 nonce。</p>
+<p>拿到 <code>taskId</code> 表示任务已受理。每 5–15 秒调用 <code>GET /publish/tasks/{taskId}</code>，适当退避。<code>PENDING</code> / <code>PROCESSING</code> 继续查询；<code>SUCCESS</code> 记录作品 ID 和 <code>publishUrl</code>（可能为空），并按平台核对可见性。<code>FAILED</code> / <code>REAUTH_REQUIRED</code> / <code>UNKNOWN</code> 停止自动轮询；<code>UNKNOWN</code> 先核对平台是否已发出，禁止自动换键重发。YouTube 仅在 <code>FAILED</code> 且 <code>retryable=true</code> 时调用 <code>POST /publish/tasks/{taskId}/retry</code> 继续原任务；Meta 没有对应公开重试端点。</p>
+<div class="table-wrap"><table><thead><tr><th>响应或错误</th><th>C 方处理</th></tr></thead><tbody><tr><td>签名失败 / 未授权</td><td>核对原始查询串、字节摘要、机器时钟、客户端权限和出口 IP；不要输出密钥。</td></tr><tr><td><code>YOUTUBE_WORKSPACE_INVALID</code></td><td>用业务实际归属的合法小写 UUID 重新签名。</td></tr><tr><td><code>IDEMPOTENCY_KEY_CONFLICT</code> / <code>META_IDEMPOTENCY_CONFLICT</code></td><td>核对同一业务键的原请求，禁止不明原因下换键重复发。</td></tr><tr><td><code>YOUTUBE_OPEN_API_DISABLED</code> / <code>META_OPEN_API_DISABLED</code></td><td>联系 A 方核对目标环境，停止重试。</td></tr><tr><td><code>REAUTH_REQUIRED</code> / 连接失效</td><td>让同一工作区的用户重新授权；保留原任务 ID，按任务状态决定后续动作。</td></tr></tbody></table></div>
+<h2 id="sec-7">6. YouTube 作品数据与回调</h2>
+<p>以下仅支持本调用方、当前工作区的成功任务，权限为 <code>youtube.publish</code>。路径前缀均为 <code>/publish/tasks/{taskId}</code>。</p>
+<div class="table-wrap"><table><thead><tr><th>后缀</th><th>参数与结果</th></tr></thead><tbody><tr><td><code>GET /video</code></td><td>实际可见性、作品标题、封面、时长、时间和播放/点赞/评论计数；<code>null</code> 是未知，不是零。</td></tr><tr><td><code>GET /report</code></td><td><code>kind</code> 必填：<code>daily</code>、<code>retention</code>、<code>traffic</code>、<code>country</code>、<code>device</code>、<code>audience</code> 或 <code>shares</code>；<code>days</code> 为 <code>7</code>、<code>28</code>、<code>90</code>，默认 <code>28</code>。结果含 <code>columns</code>、<code>rows</code>、日期范围，非实时。</td></tr><tr><td><code>GET /comments</code></td><td><code>pageToken</code> 翻页；传当前视频顶层评论 <code>parentId</code> 查回复；关闭评论时 <code>data.state=COMMENTS_DISABLED</code>。</td></tr></tbody></table></div>
+<p>报表和评论分别受目标环境开关、平台审核和频道授权约束。<code>EMPTY</code> 可正常显示无数据，<code>NOT_PERMITTED</code> 联系 A 方核对授权，<code>UNAVAILABLE</code> 不代表发布失败。</p>
+<p>回调可选。YouTube 授权靠查询，发布发送 <code>publish.completed</code> / <code>publish.failed</code>；Facebook、Instagram 支持 <code>authorization.completed</code> / <code>publish.completed</code>，失败仍以查询为准。验证 <code>X-TK-Event-Id</code>、<code>X-TK-Timestamp</code>、<code>X-TK-Signature</code>：用 <code>callbackSecret</code> 对 <code>eventId</code>、时间戳、原始 JSON 字节 SHA-256 小写十六进制摘要三行（LF 分隔，无末尾换行）做 HMAC-SHA256，再以 Base64 比较；验证后按 <code>eventId</code> 去重、快速返回 2xx。</p>
+<p><strong>联调验收：</strong> 记录授权成功的 <code>connectionId</code>、上传 <code>READY</code> 的 <code>mediaId</code>（纯文字除外）、最终 <code>taskId</code> 及平台作品 ID 或链接。在平台端核对账号、素材、文案和可见性；区分「接口受理」「平台完成」「用户可见」。</p></article></main>
+</div>
+<script>
+document.getElementById('theme').addEventListener('click', function () {
+  var h = document.documentElement;
+  h.setAttribute('data-theme', h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+});
+var search = document.getElementById('search');
+var items = Array.prototype.slice.call(document.querySelectorAll('.toc-item'));
+search.addEventListener('input', function () {
+  var q = this.value.trim().toLowerCase();
+  items.forEach(function (a) {
+    a.classList.toggle('hidden', q !== '' && a.textContent.toLowerCase().indexOf(q) === -1);
+  });
+});
+document.addEventListener('keydown', function (e) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); search.focus(); }
+});
+var links = Array.prototype.slice.call(document.querySelectorAll('.toc-item'));
+if ('IntersectionObserver' in window) {
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      if (!en.isIntersecting) return;
+      links.forEach(function (a) { a.classList.toggle('active', a.dataset.id === en.target.id); });
+      var active = document.querySelector('.toc-item.active');
+      if (active) active.scrollIntoView({ block: 'nearest' });
+    });
+  }, { rootMargin: '-10% 0px -80% 0px' });
+  links.forEach(function (a) {
+    var t = document.getElementById(a.dataset.id);
+    if (t) obs.observe(t);
+  });
+}
+</script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 # Facebook 与 Instagram 发布接入
 
+外部合作方先看 [三渠道发布联调指南](social-publishing-partner-integration.md)。管理员分别勾选 `facebook.auth` / `facebook.publish` 和 `instagram.auth` / `instagram.publish`，仅授予已开通的渠道；这些是 ClipForge 权限，不替代 Meta 审核。Instagram 发布权限未获批或未经生产验证时，仅按测试范围联调，不向外承诺正式发布。
+
 P0：Facebook **Page** 可发布纯文字、单张 JPEG 或单条 MP4 Reel；Instagram **专业账号**可发布单张 JPEG 或单条 MP4 Reel，可附文字。不支持个人 Facebook 动态、Instagram 纯文字、轮播、定时、外链素材或批量目标。
 
 ## 环境开通

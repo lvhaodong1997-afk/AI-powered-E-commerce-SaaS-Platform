@@ -1,0 +1,3126 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ClipForge Social Publishing Partner API",
+    "version": "1.0.0",
+    "description": "YouTube, Facebook Page and Instagram professional account integration. Confirm endpoint availability and approvals with ClipForge before production use."
+  },
+  "servers": [
+    {
+      "url": "https://tkassetplant.fnn.net.cn",
+      "description": "Confirm the approved integration origin with ClipForge."
+    }
+  ],
+  "tags": [
+    {
+      "name": "YouTube OpenAPI",
+      "description": "使用现有 HMAC 认证；所有签名请求须包含 workspaceId。详细规则见 YouTube 接入指南。"
+    }
+  ],
+  "paths": {
+    "/admin-api/tk/open/v1/{platform}/auth/sessions": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        }
+      ],
+      "post": {
+        "operationId": "createMetaAuthorizationSession",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires facebook.auth or instagram.auth. Open authorizeUrl in the workspace user's browser within 10 minutes. Platform must be enabled.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/auth/sessions/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/MetaId"
+        }
+      ],
+      "get": {
+        "operationId": "getMetaAuthorizationSession",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.auth. Returns authSessionId, status, connectionId, errorCode and eligible pages (Facebook PAGES_READY only).",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/facebook/auth/sessions/{id}/select-page": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/MetaId"
+        }
+      ],
+      "post": {
+        "operationId": "selectFacebookPage",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires facebook.auth. Bind one eligible Page, then return the connection.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "pageId"
+                ],
+                "properties": {
+                  "pageId": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,100}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/connections": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        }
+      ],
+      "get": {
+        "operationId": "listMetaConnections",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.auth. Returns workspace-scoped connections, without tokens.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/connections/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/MetaId"
+        }
+      ],
+      "delete": {
+        "operationId": "revokeMetaConnection",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.auth. Clears credentials for this workspace connection.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/media/uploads": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        }
+      ],
+      "post": {
+        "operationId": "createMetaUpload",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.publish. Creates a private 24-hour upload. JPEG limit 8000000 bytes; MP4 limit 100000000 bytes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "contentType",
+                  "fileSize",
+                  "sha256"
+                ],
+                "properties": {
+                  "contentType": {
+                    "type": "string",
+                    "enum": [
+                      "image/jpeg",
+                      "video/mp4"
+                    ]
+                  },
+                  "fileSize": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000000
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/media/uploads/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/MetaId"
+        }
+      ],
+      "get": {
+        "operationId": "getMetaUpload",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.publish. Returns uploadId, chunkSize, totalChunks, fileSize, status, expireTime, and mediaId when READY.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/media/uploads/{id}/chunks/{index}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/MetaId"
+        },
+        {
+          "name": "index",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      ],
+      "post": {
+        "operationId": "uploadMetaChunk",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.publish. Sign the raw chunk bytes, normally 4 MiB except the last chunk. Same-byte retries are accepted.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/media/uploads/{id}/complete": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/MetaId"
+        }
+      ],
+      "post": {
+        "operationId": "completeMetaUpload",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.publish. Empty body; verifies file size, format and SHA-256. Returns status READY and mediaId on success.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/publish/tasks": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        }
+      ],
+      "post": {
+        "operationId": "createMetaPublishTask",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.publish. One target, one JPEG or MP4 Reel, or Facebook-only TEXT. The optional Idempotency-Key header must match the signed JSON field.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetaPublishRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/{platform}/publish/tasks/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/MetaPlatform"
+        },
+        {
+          "$ref": "#/components/parameters/MetaWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/MetaId"
+        }
+      ],
+      "get": {
+        "operationId": "getMetaPublishTask",
+        "tags": [
+          "Meta Publish"
+        ],
+        "description": "Requires platform.publish. PENDING/PROCESSING are nonterminal. SUCCESS/FAILED/REAUTH_REQUIRED/UNKNOWN are terminal. Never resubmit UNKNOWN automatically.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MetaResult"
+          },
+          "default": {
+            "$ref": "#/components/responses/MetaError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/auth/sessions": {
+      "post": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "创建频道授权会话",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.auth",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endUserId": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "authSessionId": {
+                          "type": "string"
+                        },
+                        "launchUrl": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING",
+                            "EXCHANGING",
+                            "SUCCESS",
+                            "FAILED",
+                            "EXPIRED"
+                          ]
+                        },
+                        "connectionId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "workspaceId": {
+                          "type": "string"
+                        },
+                        "errorCode": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "expireTime": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/auth/sessions/{sessionId}": {
+      "get": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询授权会话",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.auth",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "authSessionId": {
+                          "type": "string"
+                        },
+                        "launchUrl": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING",
+                            "EXCHANGING",
+                            "SUCCESS",
+                            "FAILED",
+                            "EXPIRED"
+                          ]
+                        },
+                        "connectionId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "workspaceId": {
+                          "type": "string"
+                        },
+                        "errorCode": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "expireTime": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/auth/sessions/{sessionId}/launch": {
+      "get": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "打开一次性授权链接",
+        "security": [],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "浏览器跳转到 Google",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/auth/callback": {
+      "get": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "接收 Google OAuth 回调",
+        "security": [],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "浏览器授权结果页（不返回凭据）",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/connections": {
+      "get": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询当前工作区的频道连接",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.auth",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "connectionId": {
+                            "type": "string"
+                          },
+                          "channelId": {
+                            "type": "string"
+                          },
+                          "channelTitle": {
+                            "type": "string"
+                          },
+                          "workspaceId": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "AUTHORIZED",
+                              "EXPIRED",
+                              "REVOKED"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/connections/{connectionId}/profile/refresh": {
+      "post": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "刷新频道资料",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.auth",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "connectionId": {
+                          "type": "string"
+                        },
+                        "channelId": {
+                          "type": "string"
+                        },
+                        "channelTitle": {
+                          "type": "string"
+                        },
+                        "workspaceId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "AUTHORIZED",
+                            "EXPIRED",
+                            "REVOKED"
+                          ]
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/connections/{connectionId}": {
+      "delete": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "解除当前工作区的绑定",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.auth",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "boolean"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/media/uploads": {
+      "post": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "创建 MP4 上传会话",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fileName",
+                  "fileSize"
+                ],
+                "properties": {
+                  "fileName": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "fileSize": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "contentType": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "uploadId": {
+                          "type": "string"
+                        },
+                        "mediaId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "uploadMode": {
+                          "type": "string",
+                          "enum": [
+                            "LOCAL",
+                            "OSS"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "UPLOADING",
+                            "READY"
+                          ]
+                        },
+                        "fileSize": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1
+                        },
+                        "contentType": {
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "type": "string"
+                        },
+                        "failReason": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "uploadedSize": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "chunkSize": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "totalChunks": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "expireTime": {
+                          "type": "string"
+                        },
+                        "uploadUrl": {
+                          "type": "string"
+                        },
+                        "objectKey": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "properties": {
+                            "policy": {
+                              "type": "string"
+                            },
+                            "accessKeyId": {
+                              "type": "string"
+                            },
+                            "signature": {
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/media/uploads/{uploadId}": {
+      "get": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询上传会话",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "uploadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "uploadId": {
+                          "type": "string"
+                        },
+                        "mediaId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "uploadMode": {
+                          "type": "string",
+                          "enum": [
+                            "LOCAL",
+                            "OSS"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "UPLOADING",
+                            "READY"
+                          ]
+                        },
+                        "fileSize": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1
+                        },
+                        "contentType": {
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "type": "string"
+                        },
+                        "failReason": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "uploadedSize": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "chunkSize": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "totalChunks": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "expireTime": {
+                          "type": "string"
+                        },
+                        "uploadUrl": {
+                          "type": "string"
+                        },
+                        "objectKey": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "properties": {
+                            "policy": {
+                              "type": "string"
+                            },
+                            "accessKeyId": {
+                              "type": "string"
+                            },
+                            "signature": {
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/media/uploads/{uploadId}/chunks/{chunkIndex}": {
+      "post": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "上传二进制分片（LOCAL）",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "uploadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chunkIndex",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "boolean"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/media/uploads/{uploadId}/complete": {
+      "post": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "校验并完成上传",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "uploadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fileSize"
+                ],
+                "properties": {
+                  "fileSize": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "uploadId": {
+                          "type": "string"
+                        },
+                        "mediaId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "uploadMode": {
+                          "type": "string",
+                          "enum": [
+                            "LOCAL",
+                            "OSS"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "UPLOADING",
+                            "READY"
+                          ]
+                        },
+                        "fileSize": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1
+                        },
+                        "contentType": {
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "type": "string"
+                        },
+                        "failReason": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "uploadedSize": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "chunkSize": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "totalChunks": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "expireTime": {
+                          "type": "string"
+                        },
+                        "uploadUrl": {
+                          "type": "string"
+                        },
+                        "objectKey": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "properties": {
+                            "policy": {
+                              "type": "string"
+                            },
+                            "accessKeyId": {
+                              "type": "string"
+                            },
+                            "signature": {
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks": {
+      "post": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "提交单视频发布任务",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "若提供，必须等于已签名请求体中的 idempotencyKey。"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idempotencyKey",
+                  "connectionId",
+                  "mediaId",
+                  "title",
+                  "privacyStatus",
+                  "madeForKids"
+                ],
+                "properties": {
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[!-~]{1,128}$"
+                  },
+                  "connectionId": {
+                    "type": "string"
+                  },
+                  "mediaId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 5000,
+                    "description": "最多 5000 UTF-8 字节"
+                  },
+                  "privacyStatus": {
+                    "type": "string",
+                    "enum": [
+                      "private",
+                      "unlisted",
+                      "public"
+                    ]
+                  },
+                  "madeForKids": {
+                    "type": "boolean"
+                  },
+                  "containsSyntheticMedia": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "taskId": {
+                          "type": "string"
+                        },
+                        "workspaceId": {
+                          "type": "string"
+                        },
+                        "connectionId": {
+                          "type": "string"
+                        },
+                        "mediaId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING",
+                            "SUCCESS",
+                            "FAILED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "platformStatus": {
+                          "type": "string",
+                          "enum": [
+                            "YT_UPLOAD",
+                            "YT_PROCESSING",
+                            "PUBLISHED"
+                          ],
+                          "nullable": true
+                        },
+                        "privacyStatus": {
+                          "type": "string",
+                          "enum": [
+                            "private",
+                            "unlisted",
+                            "public"
+                          ]
+                        },
+                        "youtubeVideoId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "publishUrl": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "errorCode": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retryCount": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "uploadedBytes": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}": {
+      "get": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询发布任务",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "taskId": {
+                          "type": "string"
+                        },
+                        "workspaceId": {
+                          "type": "string"
+                        },
+                        "connectionId": {
+                          "type": "string"
+                        },
+                        "mediaId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING",
+                            "SUCCESS",
+                            "FAILED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "platformStatus": {
+                          "type": "string",
+                          "enum": [
+                            "YT_UPLOAD",
+                            "YT_PROCESSING",
+                            "PUBLISHED"
+                          ],
+                          "nullable": true
+                        },
+                        "privacyStatus": {
+                          "type": "string",
+                          "enum": [
+                            "private",
+                            "unlisted",
+                            "public"
+                          ]
+                        },
+                        "youtubeVideoId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "publishUrl": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "errorCode": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retryCount": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "uploadedBytes": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/video": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/YouTubeInsightWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/YouTubeInsightTask"
+        }
+      ],
+      "get": {
+        "operationId": "getYouTubeTaskVideo",
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询已发布 YouTube 作品的状态和统计",
+        "description": "只读。仅接受当前调用方和工作区里已成功的任务。实际可见性可能与发布请求不同；空统计值不是零。",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "responses": {
+          "200": {
+            "description": "查询结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/YouTubeInsightEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "oneOf": [
+                            {
+                              "$ref": "#/components/schemas/YouTubeVideoSnapshot"
+                            },
+                            {
+                              "$ref": "#/components/schemas/YouTubeInsightUnavailable"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/YouTubeInsightError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/report": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/YouTubeInsightWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/YouTubeInsightTask"
+        }
+      ],
+      "get": {
+        "operationId": "getYouTubeTaskReport",
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询已发布 YouTube 作品的分析报表",
+        "description": "只读。需要频道已授权 yt-analytics.readonly；平台数据非实时。日期窗口截至洛杉矶时区的昨天。",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "retention",
+                "traffic",
+                "country",
+                "device",
+                "audience",
+                "shares"
+              ]
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                7,
+                28,
+                90
+              ],
+              "default": 28
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/YouTubeInsightEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "oneOf": [
+                            {
+                              "$ref": "#/components/schemas/YouTubeInsightReport"
+                            },
+                            {
+                              "$ref": "#/components/schemas/YouTubeInsightUnavailable"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/YouTubeInsightError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/comments": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/YouTubeInsightWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/YouTubeInsightTask"
+        }
+      ],
+      "get": {
+        "operationId": "getYouTubeTaskComments",
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询已发布 YouTube 作品的评论与回复",
+        "description": "只读。可联调权限以目标环境和频道授权为准。只接受本作品的顶层评论作为 parentId，评论关闭时返回 data.state=COMMENTS_DISABLED。",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "pageToken",
+            "in": "query",
+            "required": false,
+            "description": "使用上次返回的 nextPageToken，先 URL 编码再签名。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_+/=-]{1,512}$"
+            }
+          },
+          {
+            "name": "parentId",
+            "in": "query",
+            "required": false,
+            "description": "本作品的顶层评论 ID。省略时获取顶层评论。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/YouTubeInsightEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "oneOf": [
+                            {
+                              "$ref": "#/components/schemas/YouTubeInsightComments"
+                            },
+                            {
+                              "$ref": "#/components/schemas/YouTubeInsightUnavailable"
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "state"
+                              ],
+                              "properties": {
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "COMMENTS_DISABLED"
+                                  ]
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/YouTubeInsightError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/retry": {
+      "post": {
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "继续可安全重试的原任务",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "taskId": {
+                          "type": "string"
+                        },
+                        "workspaceId": {
+                          "type": "string"
+                        },
+                        "connectionId": {
+                          "type": "string"
+                        },
+                        "mediaId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING",
+                            "SUCCESS",
+                            "FAILED",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "platformStatus": {
+                          "type": "string",
+                          "enum": [
+                            "YT_UPLOAD",
+                            "YT_PROCESSING",
+                            "PUBLISHED"
+                          ],
+                          "nullable": true
+                        },
+                        "privacyStatus": {
+                          "type": "string",
+                          "enum": [
+                            "private",
+                            "unlisted",
+                            "public"
+                          ]
+                        },
+                        "youtubeVideoId": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "publishUrl": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "errorCode": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retryCount": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "uploadedBytes": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "接口错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "msg",
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "TkClientId": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-TK-Client-Id",
+        "description": "客户端 ID"
+      },
+      "TkTimestamp": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-TK-Timestamp",
+        "description": "Unix 秒级时间戳"
+      },
+      "TkNonce": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-TK-Nonce",
+        "description": "每次请求唯一随机串"
+      },
+      "TkSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-TK-Signature",
+        "description": "Base64 HMAC-SHA256"
+      }
+    },
+    "parameters": {
+      "MetaPlatform": {
+        "name": "platform",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "facebook",
+            "instagram"
+          ]
+        }
+      },
+      "MetaWorkspace": {
+        "name": "workspaceId",
+        "in": "query",
+        "required": true,
+        "description": "The only allowed query parameter. Sign it as part of the exact request target.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+        }
+      },
+      "MetaId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "YouTubeInsightWorkspace": {
+        "name": "workspaceId",
+        "in": "query",
+        "required": true,
+        "description": "Exactly one lowercase workspace UUID. Sign the entire query string including any filters.",
+        "schema": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+        }
+      },
+      "YouTubeInsightTask": {
+        "name": "taskId",
+        "in": "path",
+        "required": true,
+        "description": "ID returned by the publish task API, not the YouTube video ID.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "MetaResult": {
+        "description": "Success envelope with code 0, msg, operation data and requestId.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "code",
+                "msg"
+              ],
+              "properties": {
+                "code": {
+                  "type": "integer",
+                  "enum": [
+                    0
+                  ]
+                },
+                "msg": {
+                  "type": "string"
+                },
+                "data": {},
+                "requestId": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "MetaError": {
+        "description": "Error envelope; HTTP status is non-2xx. 503 META_OPEN_API_DISABLED means the platform is not enabled on this environment.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "msg": {
+                  "type": "string"
+                },
+                "requestId": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "YouTubeInsightError": {
+        "description": "Non-2xx. Examples: 400 YOUTUBE_INSIGHT_FILTER_INVALID; 404 YOUTUBE_TASK_NOT_FOUND or YOUTUBE_COMMENT_NOT_FOUND; 409 YOUTUBE_VIDEO_NOT_READY; 503 YOUTUBE_OPEN_API_DISABLED or YOUTUBE_INSIGHTS_UNAVAILABLE.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "code",
+                "msg"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "msg": {
+                  "type": "string"
+                },
+                "data": {
+                  "nullable": true
+                },
+                "requestId": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "MetaPublishRequest": {
+        "type": "object",
+        "required": [
+          "connectionId",
+          "mediaType",
+          "idempotencyKey"
+        ],
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "pattern": "^metaconn_[0-9a-f]{32}$"
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": [
+              "TEXT",
+              "IMAGE",
+              "VIDEO"
+            ]
+          },
+          "mediaId": {
+            "type": "string",
+            "pattern": "^metamedia_[0-9a-f]{32}$",
+            "description": "Required for IMAGE or VIDEO; omit for TEXT."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2200,
+            "description": "Required and nonblank for TEXT."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+          }
+        }
+      },
+      "YouTubeInsightEnvelope": {
+        "type": "object",
+        "required": [
+          "code",
+          "msg",
+          "data",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          },
+          "requestId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "YouTubeVideoSnapshot": {
+        "type": "object",
+        "required": [
+          "state",
+          "videoId"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE"
+            ]
+          },
+          "videoId": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "nullable": true,
+            "example": "private"
+          },
+          "uploadStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "thumbnailUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "duration": {
+            "type": "string",
+            "nullable": true,
+            "example": "PT30S"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "viewCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          },
+          "likeCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          },
+          "commentCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "nullable": true
+          }
+        }
+      },
+      "YouTubeInsightUnavailable": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_PERMITTED",
+              "UNAVAILABLE"
+            ]
+          }
+        }
+      },
+      "YouTubeInsightReport": {
+        "type": "object",
+        "required": [
+          "state",
+          "columns",
+          "rows",
+          "startDate",
+          "endDate"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "EMPTY"
+            ]
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {}
+            }
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "YouTubeInsightComments": {
+        "type": "object",
+        "required": [
+          "state",
+          "items"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "EMPTY"
+            ]
+          },
+          "nextPageToken": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "author",
+                "text"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "publishedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "likeCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "nullable": true
+                },
+                "replyCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0,
+                  "nullable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

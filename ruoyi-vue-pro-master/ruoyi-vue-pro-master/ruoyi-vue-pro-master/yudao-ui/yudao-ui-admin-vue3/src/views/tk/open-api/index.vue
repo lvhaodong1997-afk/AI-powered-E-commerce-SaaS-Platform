@@ -454,6 +454,10 @@
           <el-checkbox label="x.publish">{{ tt('openApi.permission.xPublish') }}</el-checkbox>
           <el-checkbox label="youtube.auth">{{ tt('openApi.permission.youtubeAuth') }}</el-checkbox>
           <el-checkbox label="youtube.publish">{{ tt('openApi.permission.youtubePublish') }}</el-checkbox>
+          <el-checkbox label="facebook.auth">{{ tt('openApi.permission.facebookAuth') }}</el-checkbox>
+          <el-checkbox label="facebook.publish">{{ tt('openApi.permission.facebookPublish') }}</el-checkbox>
+          <el-checkbox label="instagram.auth">{{ tt('openApi.permission.instagramAuth') }}</el-checkbox>
+          <el-checkbox label="instagram.publish">{{ tt('openApi.permission.instagramPublish') }}</el-checkbox>
           <el-checkbox label="tiktok-business.auth">{{ tt('openApi.permission.tiktokBusinessAuth') }}</el-checkbox>
           <el-checkbox label="tiktok-business.publish">{{ tt('openApi.permission.tiktokBusinessPublish') }}</el-checkbox>
           <el-checkbox v-for="permission in BUSINESS_PERMISSIONS" :key="permission" :label="permission">
@@ -1037,6 +1041,7 @@ const refreshActiveTab = () => {
 const BUSINESS_PERMISSIONS = ['read', 'manage', 'comments.read', 'comments.write', 'spark.read', 'spark.write',
   'tto.read', 'tto.write'].map((scope) => `tiktok-business.${scope}`)
 const KNOWN_PERMISSIONS = ['auth', 'media', 'publish', 'x.auth', 'x.publish', 'youtube.auth', 'youtube.publish',
+  'facebook.auth', 'facebook.publish', 'instagram.auth', 'instagram.publish',
   'tiktok-business.auth', 'tiktok-business.publish', ...BUSINESS_PERMISSIONS]
 
 const permissionList = (value?: string) =>
@@ -1079,6 +1084,10 @@ const permissionLabel = (value: string) => {
     'x.publish': tt('openApi.permission.xPublish'),
     'youtube.auth': tt('openApi.permission.youtubeAuth'),
     'youtube.publish': tt('openApi.permission.youtubePublish'),
+    'facebook.auth': tt('openApi.permission.facebookAuth'),
+    'facebook.publish': tt('openApi.permission.facebookPublish'),
+    'instagram.auth': tt('openApi.permission.instagramAuth'),
+    'instagram.publish': tt('openApi.permission.instagramPublish'),
     'tiktok-business.auth': tt('openApi.permission.tiktokBusinessAuth'),
     'tiktok-business.publish': tt('openApi.permission.tiktokBusinessPublish')
   }

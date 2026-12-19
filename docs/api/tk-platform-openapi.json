@@ -8436,6 +8436,59 @@
         }
       }
     },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/video": {
+      "parameters": [{"$ref":"#/components/parameters/YouTubeInsightWorkspace"},{"$ref":"#/components/parameters/YouTubeInsightTask"}],
+      "get": {
+        "operationId": "getYouTubeTaskVideo",
+        "tags": ["YouTube OpenAPI"],
+        "summary": "查询已发布 YouTube 作品的状态和统计",
+        "description": "只读。仅接受当前调用方和工作区里已成功的任务。实际可见性可能与发布请求不同；空统计值不是零。",
+        "security": [{"TkClientId":[],"TkTimestamp":[],"TkNonce":[],"TkSignature":[]}],
+        "x-required-permission": "youtube.publish",
+        "responses": {
+          "200": {"description":"查询结果","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/YouTubeInsightEnvelope"},{"type":"object","properties":{"data":{"oneOf":[{"$ref":"#/components/schemas/YouTubeVideoSnapshot"},{"$ref":"#/components/schemas/YouTubeInsightUnavailable"}]}}}]}}}},
+          "default": {"$ref":"#/components/responses/YouTubeInsightError"}
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/report": {
+      "parameters": [{"$ref":"#/components/parameters/YouTubeInsightWorkspace"},{"$ref":"#/components/parameters/YouTubeInsightTask"}],
+      "get": {
+        "operationId": "getYouTubeTaskReport",
+        "tags": ["YouTube OpenAPI"],
+        "summary": "查询已发布 YouTube 作品的分析报表",
+        "description": "只读。需要频道已授权 yt-analytics.readonly；平台数据非实时。日期窗口截至洛杉矶时区的昨天。",
+        "security": [{"TkClientId":[],"TkTimestamp":[],"TkNonce":[],"TkSignature":[]}],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {"name":"kind","in":"query","required":true,"schema":{"type":"string","enum":["daily","retention","traffic","country","device","audience","shares"]}},
+          {"name":"days","in":"query","required":false,"schema":{"type":"integer","enum":[7,28,90],"default":28}}
+        ],
+        "responses": {
+          "200": {"description":"查询结果","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/YouTubeInsightEnvelope"},{"type":"object","properties":{"data":{"oneOf":[{"$ref":"#/components/schemas/YouTubeInsightReport"},{"$ref":"#/components/schemas/YouTubeInsightUnavailable"}]}}}]}}}},
+          "default": {"$ref":"#/components/responses/YouTubeInsightError"}
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/comments": {
+      "parameters": [{"$ref":"#/components/parameters/YouTubeInsightWorkspace"},{"$ref":"#/components/parameters/YouTubeInsightTask"}],
+      "get": {
+        "operationId": "getYouTubeTaskComments",
+        "tags": ["YouTube OpenAPI"],
+        "summary": "查询已发布 YouTube 作品的评论与回复",
+        "description": "只读。可联调权限以目标环境和频道授权为准。只接受本作品的顶层评论作为 parentId，评论关闭时返回 data.state=COMMENTS_DISABLED。",
+        "security": [{"TkClientId":[],"TkTimestamp":[],"TkNonce":[],"TkSignature":[]}],
+        "x-required-permission": "youtube.publish",
+        "parameters": [
+          {"name":"pageToken","in":"query","required":false,"description":"使用上次返回的 nextPageToken，先 URL 编码再签名。","schema":{"type":"string","pattern":"^[A-Za-z0-9_+/=-]{1,512}$"}},
+          {"name":"parentId","in":"query","required":false,"description":"本作品的顶层评论 ID。省略时获取顶层评论。","schema":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"}}
+        ],
+        "responses": {
+          "200": {"description":"查询结果","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/YouTubeInsightEnvelope"},{"type":"object","properties":{"data":{"oneOf":[{"$ref":"#/components/schemas/YouTubeInsightComments"},{"$ref":"#/components/schemas/YouTubeInsightUnavailable"},{"type":"object","required":["state"],"properties":{"state":{"type":"string","enum":["COMMENTS_DISABLED"]}}}]}}}]}}}},
+          "default": {"$ref":"#/components/responses/YouTubeInsightError"}
+        }
+      }
+    },
     "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/retry": {
       "post": {
         "tags": [
@@ -8747,6 +8800,8 @@
       "BusinessWorkspace": {"name":"workspaceId","in":"query","required":true,"description":"Exactly one lowercase workspace UUID in the signed request target.","schema":{"type":"string","format":"uuid","pattern":"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}},
       "MetaPlatform":{"name":"platform","in":"path","required":true,"schema":{"type":"string","enum":["facebook","instagram"]}},
       "MetaWorkspace":{"name":"workspaceId","in":"query","required":true,"description":"The only allowed query parameter. Sign it as part of the exact request target.","schema":{"type":"string","pattern":"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}},
+      "YouTubeInsightWorkspace": {"name":"workspaceId","in":"query","required":true,"description":"Exactly one lowercase workspace UUID. Sign the entire query string including any filters.","schema":{"type":"string","format":"uuid","pattern":"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}},
+      "YouTubeInsightTask": {"name":"taskId","in":"path","required":true,"description":"ID returned by the publish task API, not the YouTube video ID.","schema":{"type":"string"}},
       "MetaId":{"name":"id","in":"path","required":true,"schema":{"type":"string"}},
       "XWorkspace": {"name": "workspaceId", "in": "query", "required": false,
         "description": "Lowercase workspace UUID; included in the signed request target. Omit only for legacy-scope resources.",
@@ -8755,6 +8810,43 @@
       "BusinessConnection": {"name":"id","in":"path","required":true,"schema":{"type":"string","pattern":"^bizconn_[0-9a-f]{32}$"}}
     },
     "schemas": {
+      "YouTubeInsightEnvelope": {"type":"object","required":["code","msg","data","requestId"],"properties":{"code":{"type":"integer","enum":[0]},"msg":{"type":"string"},"data":{"type":"object"},"requestId":{"type":"string","nullable":true}}},
+      "YouTubeInsightUnavailable": {"type":"object","required":["state"],"properties":{"state":{"type":"string","enum":["NOT_PERMITTED","UNAVAILABLE"]}}},
+      "YouTubeVideoSnapshot": {
+        "type":"object","required":["state","videoId"],
+        "properties":{
+          "state":{"type":"string","enum":["AVAILABLE"]},"videoId":{"type":"string"},
+          "visibility":{"type":"string","nullable":true,"example":"private"},"uploadStatus":{"type":"string","nullable":true},
+          "title":{"type":"string","nullable":true},"thumbnailUrl":{"type":"string","nullable":true},
+          "duration":{"type":"string","nullable":true,"example":"PT30S"},
+          "publishedAt":{"type":"string","format":"date-time","nullable":true},"scheduledAt":{"type":"string","format":"date-time","nullable":true},
+          "viewCount":{"type":"integer","format":"int64","minimum":0,"nullable":true},
+          "likeCount":{"type":"integer","format":"int64","minimum":0,"nullable":true},
+          "commentCount":{"type":"integer","format":"int64","minimum":0,"nullable":true}
+        }
+      },
+      "YouTubeInsightReport": {
+        "type":"object","required":["state","columns","rows","startDate","endDate"],
+        "properties":{
+          "state":{"type":"string","enum":["AVAILABLE","EMPTY"]},
+          "columns":{"type":"array","items":{"type":"string"}},
+          "rows":{"type":"array","items":{"type":"array","items":{}}},
+          "startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"}
+        }
+      },
+      "YouTubeInsightComments": {
+        "type":"object","required":["state","items"],
+        "properties":{
+          "state":{"type":"string","enum":["AVAILABLE","EMPTY"]},
+          "nextPageToken":{"type":"string","nullable":true},
+          "items":{"type":"array","maxItems":20,"items":{"type":"object","required":["id","author","text"],"properties":{
+            "id":{"type":"string"},"author":{"type":"string"},"text":{"type":"string"},
+            "publishedAt":{"type":"string","format":"date-time","nullable":true},
+            "likeCount":{"type":"integer","format":"int64","minimum":0,"nullable":true},
+            "replyCount":{"type":"integer","format":"int64","minimum":0,"nullable":true}
+          }}}
+        }
+      },
       "BusinessVideoUpload": {"type":"object","required":["uploadId","state","fileSize","chunkSize","totalChunks","uploadedChunks","expiresAt"],"properties":{"uploadId":{"type":"string","pattern":"^bizupload_[0-9a-f]{32}$"},"state":{"type":"string","enum":["UPLOADING","READY"]},"fileSize":{"type":"integer","format":"int64","minimum":1,"maximum":1000000000},"chunkSize":{"type":"integer","enum":[67108864]},"totalChunks":{"type":"integer","minimum":1,"maximum":15},"uploadedChunks":{"type":"array","uniqueItems":true,"items":{"type":"integer","minimum":0,"maximum":14}},"mediaId":{"type":"string","nullable":true,"pattern":"^bizmedia_[0-9a-f]{32}$"},"expiresAt":{"type":"string","format":"date-time"}}},
       "BusinessConnection": {"type":"object","required":["connectionId","authorization","canPublish"],"properties":{"connectionId":{"type":"string","pattern":"^bizconn_[0-9a-f]{32}$"},"displayName":{"type":"string","nullable":true},"username":{"type":"string","nullable":true},"authorization":{"type":"string","enum":["AUTHORIZED","UNAVAILABLE"]},"canPublish":{"type":"boolean"},"canDraft":{"type":"boolean"}}},
       "BusinessPublishRequest": {"type":"object","required":["connectionId","operation","idempotencyKey"],"properties":{"connectionId":{"type":"string","pattern":"^bizconn_[0-9a-f]{32}$"},"operation":{"type":"string","enum":["PUBLISH","PUBLISH_AND_ATTACH","LINK_EXISTING"]},"mediaType":{"type":"string","enum":["VIDEO","PHOTO"],"description":"VIDEO is the default for publish operations; omit for LINK_EXISTING."},"mediaIds":{"type":"array","maxItems":35,"items":{"type":"string","pattern":"^bizmedia_[0-9a-f]{32}$"},"description":"One VIDEO or 1 to 35 ordered PHOTO items for pure publish. Attach accepts one VIDEO only. Omit for LINK_EXISTING."},"officialInviteLink":{"type":"string","format":"uri","maxLength":2048,"description":"Required for PUBLISH_AND_ATTACH and LINK_EXISTING; omit for PUBLISH."},"postId":{"type":"string","pattern":"^[0-9]{1,32}$","description":"Required only for LINK_EXISTING. This is a published post ID, not a share reference."},"caption":{"type":"string","maxLength":4000,"description":"Optional for publishing; omit for LINK_EXISTING."},"idempotencyKey":{"type":"string","pattern":"^[A-Za-z0-9._:-]{1,128}$"},"generationTaskId":{"type":"string","pattern":"^[1-9][0-9]{0,17}$"},"verifiedVideoUrl":{"type":"string","format":"uri","maxLength":2048},"ossVideoUrl":{"type":"string","format":"uri","maxLength":2048,"description":"V2 only for allowlisted clients. Original configured OSS video URL, mutually exclusive with other sources. ClipForge maps to its verified domain and checks readability and the 1,000,000,000 byte limit before publishing; no media registration or file upload."},"options":{"$ref":"#/components/schemas/BusinessPublishOptions"}}},
@@ -11145,6 +11237,7 @@
       "BusinessTaskResult":{"description":"Current task state. Check data.state even if code=0.","content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/OpenApiResponse"},{"properties":{"data":{"$ref":"#/components/schemas/BusinessTask"}}}]}}}},
       "MetaResult":{"description":"Success envelope with code 0, msg, operation data and requestId.","content":{"application/json":{"schema":{"type":"object","required":["code","msg"],"properties":{"code":{"type":"integer","enum":[0]},"msg":{"type":"string"},"data":{},"requestId":{"type":"string","nullable":true}}}}}},
       "MetaError":{"description":"Error envelope; HTTP status is non-2xx. 503 META_OPEN_API_DISABLED means the platform is not enabled on this environment.","content":{"application/json":{"schema":{"type":"object","properties":{"code":{"type":"string"},"msg":{"type":"string"},"requestId":{"type":"string","nullable":true}}}}}},
+      "YouTubeInsightError":{"description":"Non-2xx. Examples: 400 YOUTUBE_INSIGHT_FILTER_INVALID; 404 YOUTUBE_TASK_NOT_FOUND or YOUTUBE_COMMENT_NOT_FOUND; 409 YOUTUBE_VIDEO_NOT_READY; 503 YOUTUBE_OPEN_API_DISABLED or YOUTUBE_INSIGHTS_UNAVAILABLE.","content":{"application/json":{"schema":{"type":"object","required":["code","msg"],"properties":{"code":{"type":"string"},"msg":{"type":"string"},"data":{"nullable":true},"requestId":{"type":"string","nullable":true}}}}}},
       "XSessionResult": {
         "description": "Authorization session",
         "content": {
