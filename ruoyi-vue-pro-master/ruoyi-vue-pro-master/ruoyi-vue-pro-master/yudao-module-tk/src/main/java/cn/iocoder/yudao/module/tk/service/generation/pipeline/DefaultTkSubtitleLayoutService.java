@@ -25,9 +25,21 @@ public class DefaultTkSubtitleLayoutService implements TkSubtitleLayoutService {
         String mode = StrUtil.blankToDefault(task.getSubtitlePositionMode(), "smart_safe");
         List<SubtitlePosition> positions = allowedPositions(mode, visualAnalysis);
         TkSubtitleLayout layout = new TkSubtitleLayout(new ArrayList<>());
+        SubtitlePosition previous = null;
         for (int i = 0; i < timeline.getSegments().size(); i++) {
             TkSubtitleSegment segment = timeline.getSegments().get(i);
             SubtitlePosition position = safePosition(task, choosePosition(task, mode, positions, i, segment, visualAnalysis));
+            if (previous != null && "smart_safe".equals(mode) && hasBoxes(visualAnalysis)
+                    && !previous.name.equals(position.name)
+                    && scorePosition(task, previous, segment, visualAnalysis)
+                    <= scorePosition(task, position, segment, visualAnalysis) + SAFE_SCORE_WINDOW) {
+                position = previous;
+            }
+            previous = position;
+            if (hasBoxes(visualAnalysis)) {
+                int risks = layout.getPossibleObstructions() == null ? 0 : layout.getPossibleObstructions();
+                layout.setPossibleObstructions(risks + (overlapScore(task, position, segment, visualAnalysis) > 0.35D ? 1 : 0));
+            }
             segment.setPosition(position.name);
             segment.setX(position.x);
             segment.setY(position.y);
@@ -145,6 +157,13 @@ public class DefaultTkSubtitleLayoutService implements TkSubtitleLayoutService {
 
     private double scorePosition(TkGenerationTaskDO task, SubtitlePosition position, TkSubtitleSegment segment, TkVisualAnalysis visualAnalysis) {
         Rect subtitle = subtitleRect(task, safePosition(task, position));
+        return overlapScore(task, position, segment, visualAnalysis)
+                + (subtitle.bottom > 1540 ? 0.8D : 0D)
+                + (subtitle.right > 920 && subtitle.bottom > 1100 ? 0.6D : 0D);
+    }
+
+    private double overlapScore(TkGenerationTaskDO task, SubtitlePosition position, TkSubtitleSegment segment, TkVisualAnalysis visualAnalysis) {
+        Rect subtitle = subtitleRect(task, safePosition(task, position));
         double score = 0D;
         for (TkVisualAnalysis.TkVisualFrame frame : visualAnalysis.getFrames()) {
             if (frame.getTime() < segment.getStart() || frame.getTime() > segment.getEnd() || frame.getBoxes() == null) {
@@ -156,12 +175,6 @@ public class DefaultTkSubtitleLayoutService implements TkSubtitleLayoutService {
                 double weight = boxWeight(box.getLabel()) * Math.max(0.2D, box.getScore());
                 score += overlap * weight;
             }
-        }
-        if (subtitle.bottom > 1540) {
-            score += 0.8D;
-        }
-        if (subtitle.right > 920 && subtitle.bottom > 1100) {
-            score += 0.6D;
         }
         return score;
     }

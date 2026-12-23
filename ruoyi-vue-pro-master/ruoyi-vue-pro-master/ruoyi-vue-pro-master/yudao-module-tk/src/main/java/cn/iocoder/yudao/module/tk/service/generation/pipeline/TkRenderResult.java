@@ -19,6 +19,7 @@ public class TkRenderResult {
     private String subtitleQualityUrl;
     private String subtitleKaraokeStatus;
     private String subtitleKaraokeReason;
+    private java.util.Map<String, Integer> subtitleChecks;
 
     public TkRenderResult(String outputUrl, String subtitleUrl, String subtitleTimelineUrl,
                           String subtitleVisualAnalysisUrl, String subtitleLayoutUrl, String subtitleAssUrl,

@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkMimoVoiceModeEnu
 import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkLanguageSupport;
 import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkGenerationPipelineService;
 import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkNativeOpeningSupport;
+import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkSubtitleTemplates;
 import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkVideoDurationSupport;
 import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkTtsProviderEnum;
 import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkAudioMixSupport;
@@ -71,7 +72,6 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
     private static final long MAX_OPENING_VIDEO_SIZE = 100L * 1024 * 1024;
     private static final String[] ALLOWED_EXTENSIONS = {"mp4", "mov", "webm"};
     private static final int DEFAULT_CLIP_SECONDS = 3;
-    private static final String DEFAULT_SUBTITLE_STYLE = "classic_white";
     private static final String DEFAULT_SUBTITLE_POSITION_MODE = "smart_safe";
     private static final String DEFAULT_SUBTITLE_KEYWORD_MODE = "auto_manual";
     private static final String DEFAULT_SUBTITLE_ACTIVE_COLOR = "#35F27A";
@@ -144,12 +144,17 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
         TenantUtils.execute(library.getTenantId(), () -> {
             resolvedAudio[0] = resolveAudioSnapshot(createReqVO, companyId);
         });
+        List<String> pool = TkSubtitleTemplates.shufflePool(createReqVO);
         Long batchId = createBatch(createReqVO, library, companyId, scriptOptionIds.size(), videosPerScript, totalCount);
         List<Long> ids = new ArrayList<>(totalCount);
         for (int scriptIndex = 0; scriptIndex < scriptOptionIds.size(); scriptIndex++) {
             Long scriptOptionId = scriptOptionIds.get(scriptIndex);
             for (int videoIndex = 0; videoIndex < videosPerScript; videoIndex++) {
                 TkGenerationTaskCreateReqVO itemReqVO = copyCreateReqVO(createReqVO);
+                if (!pool.isEmpty()) {
+                    itemReqVO.setSubtitleMode("fixed");
+                    itemReqVO.setSubtitleStyle(pool.get(ids.size() % pool.size()));
+                }
                 itemReqVO.setScriptOptionId(scriptOptionId);
                 itemReqVO.setScriptOptionIds(null);
                 itemReqVO.setVideosPerScript(1);
@@ -321,6 +326,9 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
         target.setAudioMixVersion(source.getAudioMixVersion());
         target.setSubtitleEnabled(source.getSubtitleEnabled());
         target.setSubtitleStyle(source.getSubtitleStyle());
+        target.setSubtitleMode(source.getSubtitleMode());
+        target.setSubtitlePool(source.getSubtitlePool());
+        target.setSubtitleEffect(source.getSubtitleEffect());
         target.setSubtitlePositionMode(source.getSubtitlePositionMode());
         target.setSubtitleKeywordEnabled(source.getSubtitleKeywordEnabled());
         target.setSubtitleKeywords(source.getSubtitleKeywords());
@@ -424,6 +432,7 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
             TkMimoVoiceSelection mimoVoiceSelection = voiceEnabled ? audio.mimoVoice : null;
             boolean subtitleEnabled = voiceEnabled && (createReqVO.getSubtitleEnabled() == null || createReqVO.getSubtitleEnabled());
             String scriptTitle = null;
+            String subtitleScript = promptText;
             if (createReqVO.getScriptOptionId() != null) {
                 TkReferenceScriptOptionDO option = referenceAnalysisService.validateScriptOptionReadable(createReqVO.getScriptOptionId());
                 if (!createReqVO.getLibraryId().equals(option.getLibraryId())) {
@@ -433,12 +442,16 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
                     throw exception(TK_REFERENCE_BINDING_MISMATCH);
                 }
                 scriptTitle = option.getTitle();
+                subtitleScript = StrUtil.blankToDefault(option.getScriptText(), promptText);
             }
             int referenceDuration = TkVideoDurationSupport.normalize(createReqVO.getReferenceDuration(),
                     generationProperties.getFfmpeg().getMaxTargetDuration());
             TkGenerationRoute generationRoute = resolveGenerationRoute(tenantId, materialPurpose,
                     createReqVO.getProductCategoryCode());
             String generationRouteConfig = resolveGenerationRouteConfig(createReqVO, materialPurpose, generationRoute);
+            String subtitleStyle = TkSubtitleTemplates.choose(createReqVO, subtitleScript);
+            String effect = TkSubtitleTemplates.motion(createReqVO.getSubtitleEffect(), subtitleStyle);
+            generationRouteConfig = TkSubtitleTemplates.withMotion(generationRouteConfig, effect);
             BgmSelection bgmSelection = audio.bgm;
             String openingProcessMode = openingVideo == null ? null
                     : TkNativeOpeningSupport.normalizeMode(createReqVO.getOpeningProcessMode());
@@ -489,12 +502,13 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
                     .audioPresetVersion(audio.presetVersion)
                     .audioMixVersion(audio.mixVersion)
                     .subtitleEnabled(subtitleEnabled)
-                    .subtitleStyle(StrUtil.blankToDefault(createReqVO.getSubtitleStyle(), DEFAULT_SUBTITLE_STYLE))
+                    .subtitleStyle(subtitleStyle)
                     .subtitlePositionMode(StrUtil.blankToDefault(createReqVO.getSubtitlePositionMode(), DEFAULT_SUBTITLE_POSITION_MODE))
                     .subtitleKeywordEnabled(Boolean.TRUE.equals(createReqVO.getSubtitleKeywordEnabled()))
                     .subtitleKeywords(createReqVO.getSubtitleKeywords())
                     .subtitleKeywordMode(StrUtil.blankToDefault(createReqVO.getSubtitleKeywordMode(), DEFAULT_SUBTITLE_KEYWORD_MODE))
-                    .subtitleKaraokeEnabled(Boolean.TRUE.equals(createReqVO.getSubtitleKaraokeEnabled()))
+                    .subtitleKaraokeEnabled(effect == null ? Boolean.TRUE.equals(createReqVO.getSubtitleKaraokeEnabled())
+                            : TkSubtitleTemplates.timed(effect))
                     .subtitleActiveColor(StrUtil.blankToDefault(createReqVO.getSubtitleActiveColor(), DEFAULT_SUBTITLE_ACTIVE_COLOR))
                     .subtitleKeywordColor(StrUtil.blankToDefault(createReqVO.getSubtitleKeywordColor(), DEFAULT_SUBTITLE_KEYWORD_COLOR))
                     .subtitleFontSize(StrUtil.blankToDefault(createReqVO.getSubtitleFontSize(), DEFAULT_SUBTITLE_FONT_SIZE))
@@ -942,6 +956,7 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
                     task.setSubtitleQualityUrl(result.getSubtitleQualityUrl());
                     task.setSubtitleKaraokeStatus(result.getSubtitleKaraokeStatus());
                     task.setSubtitleKaraokeReason(result.getSubtitleKaraokeReason());
+                    task.setSubtitleChecks(result.getSubtitleChecks());
                 } catch (Exception ignored) {
                     // Historical logs may predate subtitle diagnostics. Never invent a successful timing status.
                 }

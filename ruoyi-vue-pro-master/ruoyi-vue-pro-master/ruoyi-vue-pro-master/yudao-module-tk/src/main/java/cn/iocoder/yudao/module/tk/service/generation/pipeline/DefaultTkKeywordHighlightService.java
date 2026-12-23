@@ -9,12 +9,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @Service
 public class DefaultTkKeywordHighlightService implements TkKeywordHighlightService {
 
-    private static final Pattern PRICE_PATTERN = Pattern.compile("([￥$€£]?\\d+(?:\\.\\d+)?\\s?(?:元|块|折|%|off|OFF)?)");
     private static final String[] SELLING_WORDS = {
             "显瘦", "防晒", "轻薄", "透气", "舒适", "百搭", "爆款", "新品", "优惠", "买一送一",
             "限时", "免运费", "TikTok", "Shop", "discount", "sale", "new", "free shipping",
@@ -63,18 +61,16 @@ public class DefaultTkKeywordHighlightService implements TkKeywordHighlightServi
         if (StrUtil.isBlank(scriptText)) {
             return;
         }
-        Matcher matcher = PRICE_PATTERN.matcher(scriptText);
+        Matcher matcher = TkSubtitleTextSegmentationSupport.OFFER.matcher(scriptText);
         while (matcher.find()) {
-            String keyword = StrUtil.trim(matcher.group(1));
+            String keyword = StrUtil.trim(matcher.group());
             if (StrUtil.length(keyword) >= 2) {
                 keywords.add(keyword);
+                int percent = keyword.indexOf('%');
+                if (percent >= 0) keywords.add(keyword.substring(0, percent + 1));
             }
         }
-        for (String word : SELLING_WORDS) {
-            if (StrUtil.containsIgnoreCase(scriptText, word)) {
-                keywords.add(word);
-            }
-        }
+        addMatchingWords(keywords, scriptText, SELLING_WORDS);
     }
 
     private void addStyleKeywords(Set<String> keywords, String subtitleStyle, String scriptText) {
@@ -82,23 +78,38 @@ public class DefaultTkKeywordHighlightService implements TkKeywordHighlightServi
             return;
         }
         String style = StrUtil.blankToDefault(subtitleStyle, "");
-        if (StrUtil.equalsAny(style, "yellow_story", "neon_pop", "tiktok_large", "comment_bubble")) {
+        String group = TkSubtitleTemplates.style(style).path("group").asText();
+        if (StrUtil.equalsAny(group, "social", "story") || "comment_bubble".equals(style)) {
             addMatchingWords(keywords, scriptText, SOCIAL_HOOK_WORDS);
         }
-        if (StrUtil.equalsAny(style, "promo_bold", "price_flash", "yellow_keyword")) {
+        if ("shop".equals(group) || "yellow_keyword".equals(style)) {
             addMatchingWords(keywords, scriptText, COMMERCE_WORDS);
         }
-        if (StrUtil.equalsAny(style, "clean_product", "step_card", "brand_minimal")) {
+        if (StrUtil.equalsAny(group, "guide", "brand")) {
             addMatchingWords(keywords, scriptText, PRODUCT_EXPLAINER_WORDS);
         }
     }
 
     private void addMatchingWords(Set<String> keywords, String scriptText, String[] candidates) {
         for (String word : candidates) {
-            if (StrUtil.containsIgnoreCase(scriptText, word)) {
+            if (containsPhrase(scriptText, word)) {
                 keywords.add(word);
             }
         }
+    }
+
+    private boolean containsPhrase(String text, String phrase) {
+        for (int i = 0; i + phrase.length() <= text.length(); i++) {
+            if (text.regionMatches(true, i, phrase, 0, phrase.length())
+                    && (i == 0 || !latin(text.charAt(i - 1)) || !latin(phrase.charAt(0)))
+                    && (i + phrase.length() == text.length() || !latin(text.charAt(i + phrase.length()))
+                    || !latin(phrase.charAt(phrase.length() - 1)))) return true;
+        }
+        return false;
+    }
+
+    private boolean latin(char c) {
+        return Character.UnicodeScript.of(c) == Character.UnicodeScript.LATIN;
     }
 
 }

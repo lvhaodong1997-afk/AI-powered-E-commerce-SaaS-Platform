@@ -313,8 +313,45 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
         }
         List<TkSubtitleSegment> segments = buildExactSegments(sentences, exactWords);
         markAlignedSegmentReliability(segments, sentences, timingTimeline);
-        timeline.setSegments(smoothRapidSegments(segments, scriptText));
+        timeline.setSegments(splitAtPauses(smoothRapidSegments(segments, scriptText)));
         return timeline;
+    }
+
+    // Only split at measured word boundaries. Keep both original spans, including a silent gap.
+    static List<TkSubtitleSegment> splitAtPauses(List<TkSubtitleSegment> segments) {
+        List<TkSubtitleSegment> result = new ArrayList<>();
+        for (TkSubtitleSegment segment : segments) {
+            if (!DefaultTkAssSubtitleRenderService.canRenderKaraoke(segment)) {
+                result.add(segment);
+                continue;
+            }
+            List<TkSubtitleWord> words = segment.getWords();
+            String text = segment.getText();
+            java.util.function.IntPredicate safe = TkSubtitleTextSegmentationSupport.safeLineBoundaries(text);
+            int first = 0, start = 0, cursor = 0;
+            for (int i = 1; i < words.size(); i++) {
+                TkSubtitleWord prev = words.get(i - 1), next = words.get(i);
+                String token = prev.getText().strip();
+                int matched = text.indexOf(token, cursor);
+                if (matched < 0) break;
+                cursor = matched + token.length();
+                if (next.getStart() - prev.getEnd() < 0.45 || !safe.test(cursor)
+                        || prev.getEnd() - words.get(first).getStart() < 0.55
+                        || segment.getEnd() - next.getStart() < 0.55) continue;
+                result.add(spokenSpan(text.substring(start, cursor), words.subList(first, i)));
+                first = i;
+                start = cursor;
+            }
+            result.add(first == 0 ? segment : spokenSpan(text.substring(start), words.subList(first, words.size())));
+        }
+        return result;
+    }
+
+    private static TkSubtitleSegment spokenSpan(String text, List<TkSubtitleWord> words) {
+        TkSubtitleSegment span = new TkSubtitleSegment(text.trim(), words.get(0).getStart(),
+                words.get(words.size() - 1).getEnd(), null, 0, 0, new ArrayList<>(words));
+        span.setWordTimingReliable(true);
+        return span;
     }
 
     // Move a display boundary, never a timestamp: an ASR group stays one real timing anchor.
@@ -353,7 +390,7 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
                     if (found < 0) { cut = -1; break; }
                     cut = found + units.get(u).length();
                 }
-                if (cut <= 0) continue;
+                if (cut <= 0 || !TkSubtitleTextSegmentationSupport.safeLineBoundaries(combined).test(cut)) continue;
                 String a = combined.substring(0, cut), b = combined.substring(cut);
                 if (displayWeight(a) <= maxWeight && displayWeight(b) <= maxWeight
                         && TkSubtitleTextSegmentationSupport.canFitTwoLines(a)
@@ -642,9 +679,11 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
         int scriptSize = scriptUnits.size();
         int timingSize = timingUnits.size();
         int[][] dp = new int[scriptSize + 1][timingSize + 1];
+        String[] expected = scriptUnits.stream().map(DefaultTkSubtitleTimelineService::alignmentKey).toArray(String[]::new);
+        String[] actual = timingUnits.stream().map(unit -> alignmentKey(unit.text)).toArray(String[]::new);
         for (int i = 1; i <= scriptSize; i++) {
             for (int j = 1; j <= timingSize; j++) {
-                if (sameSpeechUnit(scriptUnits.get(i - 1), timingUnits.get(j - 1).text)) {
+                if (!expected[i - 1].isEmpty() && expected[i - 1].equals(actual[j - 1])) {
                     dp[i][j] = dp[i - 1][j - 1] + 1;
                 } else {
                     dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
@@ -656,7 +695,7 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
         int i = scriptSize;
         int j = timingSize;
         while (i > 0 && j > 0) {
-            if (sameSpeechUnit(scriptUnits.get(i - 1), timingUnits.get(j - 1).text)) {
+            if (!expected[i - 1].isEmpty() && expected[i - 1].equals(actual[j - 1])) {
                 matches[i - 1] = j - 1;
                 i--;
                 j--;
@@ -669,6 +708,15 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
         return matches;
     }
 
+    private static String alignmentKey(String token) {
+        // Punctuation is usually silent, except inside an amount: 19.99 must not match 1999.
+        if (token.indexOf('.') >= 0 || token.indexOf(',') >= 0 || token.indexOf('%') >= 0 || token.indexOf('％') >= 0) {
+            token = token.replaceAll("(?<=\\d)\\.(?=\\d)", "点").replaceAll("(?<=\\d),(?=\\d)", "逗")
+                    .replace("%", "百分比").replace("％", "百分比");
+        }
+        return normalizeSpeechText(token);
+    }
+
     private int countMatched(int[] timingIndexes) {
         int count = 0;
         for (int index : timingIndexes) {
@@ -677,12 +725,6 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
             }
         }
         return count;
-    }
-
-    private boolean sameSpeechUnit(String left, String right) {
-        String normalizedLeft = normalizeSpeechText(left);
-        String normalizedRight = normalizeSpeechText(right);
-        return StrUtil.isNotBlank(normalizedLeft) && normalizedLeft.equals(normalizedRight);
     }
 
     private List<TimingUnit> collectTimingUnits(TkSubtitleTimeline timingTimeline) {
@@ -783,7 +825,7 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
                     && !sentenceBoundaries.contains(textCursor)
                     && canMergeStableSegment(current, segments.get(index))) {
                 textCursor += TkSubtitleTextSegmentationSupport.compactLength(segments.get(index).getText());
-                current = mergeSegments(current, segments.get(index));
+                current = mergeSegments(current, segments.get(index), scriptText != null);
                 index++;
             }
             smoothed.add(current);
@@ -803,7 +845,7 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
         }
         double start = Math.min(current.getStart(), next.getStart());
         double end = Math.max(current.getEnd(), next.getEnd());
-        if (end - start > MAX_MERGED_STABLE_SEGMENT_SECONDS) {
+        if (end - start > MAX_MERGED_STABLE_SEGMENT_SECONDS || next.getStart() - current.getEnd() >= 0.45D) {
             return false;
         }
         String mergedText = StrUtil.blankToDefault(current.getText(), "") + StrUtil.blankToDefault(next.getText(), "");
@@ -827,9 +869,9 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
                 TkSubtitleTextSegmentationSupport.compactLength(mergedText.substring(0, offset))));
     }
 
-    private TkSubtitleSegment mergeSegments(TkSubtitleSegment current, TkSubtitleSegment next) {
+    private TkSubtitleSegment mergeSegments(TkSubtitleSegment current, TkSubtitleSegment next, boolean authored) {
         TkSubtitleSegment merged = copySegment(current);
-        merged.setText(StrUtil.blankToDefault(current.getText(), "") + StrUtil.blankToDefault(next.getText(), ""));
+        merged.setText(authored ? joinCaptions(current.getText(), next.getText()) : current.getText() + next.getText());
         merged.setStart(Math.min(current.getStart(), next.getStart()));
         merged.setEnd(Math.max(current.getEnd(), next.getEnd()));
         List<TkSubtitleWord> words = new ArrayList<>();
@@ -1297,6 +1339,7 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
         TkSubtitleSegment last = segments.get(segments.size() - 1);
         StringBuilder text = new StringBuilder(StrUtil.blankToDefault(last.getText(), ""));
         for (int i = startIndex; i < sentences.size(); i++) {
+            if (text.length() > 0 && needsWordSpace(text.charAt(text.length() - 1), sentences.get(i).charAt(0))) text.append(' ');
             text.append(sentences.get(i));
         }
         last.setText(text.toString());
@@ -1331,7 +1374,7 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
             return sentences;
         }
         String normalized = scriptText.trim();
-        for (String item : normalized.split("(?<=[。！？!?；;])|\\R+")) {
+        for (String item : normalized.split("(?<=[。！？!?；;])|(?<=\\.)\\s+(?=\\p{Lu})|\\R+")) {
             String sentence = StrUtil.trim(item);
             if (StrUtil.isNotBlank(sentence)) {
                 if (!sentences.isEmpty() && sentence.codePoints().allMatch(DefaultTkSubtitleTimelineService::isPunctuation)) {
@@ -1361,7 +1404,17 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
 
     private List<String> splitEnglishReadableChunks(TkGenerationTaskDO task, String text) {
         List<String> chunks = new ArrayList<>();
-        String[] words = text.trim().replaceAll("\\s+", " ").split(" ");
+        String normalized = text.trim().replaceAll("\\s+", " ");
+        boolean[] protectedOffsets = TkSubtitleTextSegmentationSupport.protectedBoundaries(normalized);
+        List<String> words = new ArrayList<>();
+        int start = 0;
+        for (int i = 0; i < normalized.length(); i++) {
+            if (normalized.charAt(i) == ' ' && !protectedOffsets[i]) {
+                words.add(normalized.substring(start, i));
+                start = i + 1;
+            }
+        }
+        words.add(normalized.substring(start));
         StringBuilder chunk = new StringBuilder();
         int wordCount = 0;
         int maxChars = socialCaptionStyle(task) ? SOCIAL_ENGLISH_SEGMENT_CHARS : MAX_ENGLISH_SEGMENT_CHARS;
@@ -1372,9 +1425,10 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
             if (StrUtil.isBlank(word)) {
                 continue;
             }
+            int units = 1 + (int) word.chars().filter(c -> c == ' ').count();
             int nextLength = chunk.length() == 0 ? word.length() : chunk.length() + 1 + word.length();
             if (chunk.length() > 0
-                    && (nextLength > maxChars || wordCount >= maxWords
+                    && (nextLength > maxChars || wordCount + units > maxWords
                     || !fitsEnglishLines(chunk + " " + word, lineLimit))) {
                 chunks.add(chunk.toString());
                 chunk.setLength(0);
@@ -1384,7 +1438,7 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
                 chunk.append(' ');
             }
             chunk.append(word);
-            wordCount++;
+            wordCount += units;
         }
         if (chunk.length() > 0) {
             chunks.add(chunk.toString());
@@ -1416,13 +1470,14 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
 
     private List<String> splitCjkClauses(String text) {
         List<String> clauses = new ArrayList<>();
+        boolean[] protectedOffsets = TkSubtitleTextSegmentationSupport.protectedBoundaries(text);
         StringBuilder clause = new StringBuilder();
         for (int offset = 0; offset < text.length();) {
             int codePoint = text.codePointAt(offset);
             String value = new String(Character.toChars(codePoint));
             clause.append(value);
             offset += Character.charCount(codePoint);
-            if (isCjkSoftPunctuation(value)) {
+            if (isCjkSoftPunctuation(value) && !protectedOffsets[offset]) {
                 addCjkClause(clauses, clause);
             }
         }
@@ -1481,7 +1536,8 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
 
     private boolean socialCaptionStyle(TkGenerationTaskDO task) {
         String style = task == null ? "" : StrUtil.blankToDefault(task.getSubtitleStyle(), "");
-        return StrUtil.equalsAny(style, "tiktok_large", "neon_pop", "yellow_story", "comment_bubble");
+        String group = TkSubtitleTemplates.style(style).path("group").asText();
+        return "social".equals(group) || "story".equals(group) || "comment_bubble".equals(style);
     }
 
     private boolean isMostlyEnglish(String text) {
@@ -1512,8 +1568,15 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
     private List<String> splitTokens(String text) {
         List<String> tokens = new ArrayList<>();
         StringBuilder ascii = new StringBuilder();
+        Matcher amount = TkSubtitleTextSegmentationSupport.AMOUNT.matcher(text);
         for (int offset = 0; offset < text.length();) {
             int codePoint = text.codePointAt(offset);
+            if (ascii.length() == 0 && (Character.isDigit(codePoint) || "￥¥$€£₹₩".indexOf(codePoint) >= 0)
+                    && amount.region(offset, text.length()).lookingAt()) {
+                tokens.add(amount.group());
+                offset = amount.end();
+                continue;
+            }
             String value = new String(Character.toChars(codePoint));
             if (isAsciiWord(codePoint)) {
                 ascii.append(value);
@@ -1589,24 +1652,36 @@ public class DefaultTkSubtitleTimelineService implements TkSubtitleTimelineServi
         return false;
     }
 
-    private void markKeywordPhrases(List<TkSubtitleWord> words, List<String> keywords) {
-        StringBuilder fullText = new StringBuilder();
-        for (TkSubtitleWord word : words) {
-            fullText.append(word.getText());
+    private static boolean needsWordSpace(char a, char b) {
+        return a < 128 && b < 128 && !Character.isWhitespace(a) && Character.isLetterOrDigit(b);
+    }
+
+    private static String joinCaptions(String left, String right) {
+        if (StrUtil.isEmpty(left)) return right;
+        if (StrUtil.isEmpty(right)) return left;
+        return left + (needsWordSpace(left.charAt(left.length() - 1), right.charAt(0)) ? " " : "") + right;
+    }
+
+    static void markKeywordPhrases(List<TkSubtitleWord> words, List<String> keywords) {
+        if (keywords.isEmpty()) return;
+        StringBuilder full = new StringBuilder();
+        java.util.Map<Integer, Integer> boundaries = new java.util.HashMap<>();
+        boundaries.put(0, 0);
+        for (int i = 0; i < words.size(); i++) {
+            full.append(words.get(i).getText().replaceAll("\\s+", ""));
+            boundaries.put(full.length(), i + 1);
         }
-        String full = fullText.toString();
+        String text = full.toString();
         for (String keyword : keywords) {
-            if (StrUtil.isBlank(keyword) || !StrUtil.containsIgnoreCase(full, keyword)) {
-                continue;
-            }
-            int index = full.toLowerCase().indexOf(keyword.toLowerCase());
-            int cursor = 0;
-            for (TkSubtitleWord word : words) {
-                int next = cursor + word.getText().length();
-                if (next > index && cursor < index + keyword.length()) {
-                    word.setKeyword(true);
-                }
-                cursor = next;
+            if (StrUtil.isBlank(keyword)) continue;
+            String phrase = keyword.replaceAll("\\s+", "");
+            for (java.util.Map.Entry<Integer, Integer> start : boundaries.entrySet()) {
+                int offset = start.getKey();
+                if (!text.regionMatches(true, offset, phrase, 0, phrase.length())) continue;
+                int end = offset + phrase.length();
+                while (end < text.length() && !boundaries.containsKey(end) && isPunctuation(text.codePointAt(end))) end++;
+                Integer to = boundaries.get(end);
+                if (to != null) for (int i = start.getValue(); i < to; i++) words.get(i).setKeyword(true);
             }
         }
     }

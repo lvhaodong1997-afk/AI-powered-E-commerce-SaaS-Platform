@@ -62,6 +62,9 @@ export interface TkGenerationTaskVO {
   subtitleUrl?: string
   subtitleEnabled?: boolean
   subtitleStyle?: string
+  subtitleMode?: 'fixed' | 'smart' | 'random'
+  subtitlePool?: string[]
+  subtitleEffect?: 'template' | 'sweep' | 'pop' | 'reveal' | 'fade' | 'bounce' | 'marker' | 'price' | 'type' | 'still'
   subtitlePositionMode?: string
   subtitleKeywordEnabled?: boolean
   subtitleKeywords?: string
@@ -71,6 +74,16 @@ export interface TkGenerationTaskVO {
   subtitleKeywordColor?: string
   subtitleFontSize?: string
   subtitleQualityUrl?: string
+  subtitleChecks?: {
+    scriptMatch?: number
+    timingCoverage: number
+    uncertain: number
+    segments: number
+    timingIssues: number
+    fitted: number
+    minimumScale: number
+    obstructions?: number
+  }
   subtitleKaraokeStatus?: 'off' | 'enabled' | 'partial' | 'disabled'
   subtitleKaraokeReason?: string
   subtitleTimelineUrl?: string

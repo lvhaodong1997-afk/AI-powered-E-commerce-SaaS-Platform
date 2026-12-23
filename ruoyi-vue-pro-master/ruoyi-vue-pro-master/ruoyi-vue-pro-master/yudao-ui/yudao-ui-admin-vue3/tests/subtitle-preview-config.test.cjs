@@ -104,68 +104,51 @@ const path = require('node:path')
     path.join(__dirname, '../src/views/tk/dashboard/index.vue'),
     'utf8'
   )
-  // Execute the production preview setup in its original declaration order. Real Vue watch()
-  // reads sources synchronously even with flush:'post', before the drawer is ever opened.
-  const ts = require('typescript')
+  const studio = fs.readFileSync(path.join(__dirname, '../src/views/tk/dashboard/components/SubtitleStudio.vue'), 'utf8')
+  const { captionSamples, recommendedStyle } = await import('../src/views/tk/dashboard/subtitlePreview.mjs')
+  const catalog = require('../../../yudao-module-tk/src/main/resources/subtitle/templates.json')
+  assert.equal(new Set(catalog.map(p => p.id)).size, 30)
+  assert.equal(new Set(catalog.map(p => p.group)).size, 6)
+  assert.equal(new Set(catalog.map(p => p.effect)).size, 9)
+  for (const p of catalog) assert.ok(studio.includes(`['${p.effect}',`), p.effect)
+  assert.equal(recommendedStyle('This is $19.99'), 'price_flash')
+  assert.equal(recommendedStyle('First step: how to wash'), 'step_card')
+  assert.equal(recommendedStyle('iPhone 17 Pro'), 'classic_white')
+  for (const atom of ['$19.99','50% OFF','iPhone 17 Pro Max','500 ml','SPF50+','买一送一']) {
+    const script = `先来了解这款产品 ${atom} 这次到货很多，一起来看看！`
+    const chunks = captionSamples(script, '', 'social', false, 'sweep')
+    assert.equal(chunks.flat().map(w => w.text).join(''), script)
+    assert.ok(chunks.some(words => words.map(w => w.text).join('').includes(atom)), atom)
+    assert.ok(visible(layout(`前后${atom}介绍`, 50)).some(line => line.includes(atom)))
+  }
+  const sample = captionSamples('Free shipping and free shipping! Free offer.', 'Free shipping', 'classic', true, 'sweep').flat()
+  assert.equal(sample.filter(w => w.keyword && w.text.trim().toLowerCase() === 'free shipping').length, 2)
+  restoreSubtitleReplay(form, {subtitleStyle:'chalk', generationRouteConfig:'{"subtitleEffect":"type"}'})
+  assert.equal(form.subtitleEffect, 'type')
+  assert.deepEqual(form.subtitlePool, ['chalk'])
+  assert.equal(form.subtitleMode, 'fixed')
+  restoreSubtitleReplay(form, {subtitleKaraokeEnabled:false, generationRouteConfig:'legacy'})
+  assert.equal(form.subtitleEffect, 'still')
+  // Mount production setup with Vue's server renderer. watch() reads dependencies synchronously.
   const vue = require('vue')
-  const script = source.split('<script setup lang="ts">')[1].split('</script>')[0]
-  const ast = ts.createSourceFile('dashboard.ts', script, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-  const previewBindings = new Set([
-    'subtitleStyleOptions', 'currentSubtitleStyleOption', 'localizedSubtitlePreviewParts',
-    'subtitlePreviewWordList', 'subtitlePreviewScreen', 'subtitlePreviewCaption',
-    'subtitlePreviewMeasuredFontSize', 'measuredSubtitlePreviewLines', 'subtitlePreviewLines',
-    'subtitlePreviewObserver', 'subtitlePreviewFrame', 'subtitlePreviewRevision', 'createForm'
-  ])
-  const setupStatements = ast.statements.filter((node) => {
-    if (ts.isVariableStatement(node)) {
-      return node.declarationList.declarations.some((decl) => previewBindings.has(decl.name.getText(ast)))
-    }
-    if (ts.isFunctionDeclaration(node)) return node.name?.text === 'scheduleSubtitlePreviewLayout'
-    if (!ts.isExpressionStatement(node) || !ts.isCallExpression(node.expression)) return false
-    const call = node.expression
-    return call.expression.getText(ast) === 'watch' &&
-      ['subtitlePreviewScreen', '[subtitlePreviewWordList'].some((prefix) => call.arguments[0].getText(ast).startsWith(prefix))
-  })
-  const setupCode = ts.transpileModule(setupStatements.map((node) => node.getText(ast)).join('\n'), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
-  }).outputText
-  const defaults = {
-    TTS_PROVIDER_QWEN: 'minimax', MIMO_VOICE_MODE_PRESET: 'preset', defaultMimoVoiceCode: 'Mia',
-    defaultTargetLanguage: 'zh', MATERIAL_PURPOSE_ECOMMERCE: 'ecommerce', DEFAULT_PRODUCT_CATEGORY_CODE: 'other',
-    CLIP_PLAN_MODE_SEGMENTED: 'segmented', ANALYSIS_PROVIDER_GEMINI: 'gemini', DEFAULT_TARGET_DURATION: 30,
-    DEFAULT_OPENING_CLIP_START: 0, DEFAULT_OPENING_CLIP_DURATION: 3
+  const ts = require('typescript')
+  const { parse, compileScript } = require('vue/compiler-sfc')
+  const descriptor = parse(studio).descriptor
+  const {content} = compileScript(descriptor, {id:'qa',inlineTemplate:true})
+  const js = ts.transpileModule(content, {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText
+  const preview = await import('../src/views/tk/dashboard/subtitlePreview.mjs')
+  const exports = {}
+  new Function('require','exports','window',js)(id => id === 'vue' ? vue : id.endsWith('.json') ? catalog : preview, exports,
+    {matchMedia: () => ({matches:true})})
+  const settings = { ...form, subtitleStyle:'price_flash', subtitleMode:'fixed', subtitleEffect:'template', subtitlePool:['price_flash'] }
+  const app = vue.createSSRApp(exports.default, { settings, script:'Only $19.99 today', english:true, positions:[], sizes:[] })
+  for (const tag of ['el-segmented','el-select','el-option','el-switch','el-input','el-dialog','Icon','el-button']) {
+    app.component(tag,{render:()=>null})
   }
-  let scheduledLayouts = 0
-  const setupDependencies = {
-    ...defaults, computed: vue.computed, ref: vue.ref, reactive: vue.reactive, watch: vue.watch,
-    nextTick: vue.nextTick, isEn: vue.ref(false), subtitlePreviewWords, measureSubtitlePreview,
-    cancelAnimationFrame: () => { scheduledLayouts++ }
-  }
-  const scope = vue.effectScope()
-  try {
-    const setup = new Function(...Object.keys(setupDependencies), setupCode +
-      '\nreturn { createForm, subtitlePreviewWordList, subtitlePreviewLines, subtitlePreviewScreen }')
-    const state = scope.run(() => setup(...Object.values(setupDependencies)))
-    assert.equal(state.subtitlePreviewScreen.value, undefined, 'collapsed preview must initialize without DOM')
-    assert.equal(state.subtitlePreviewLines.value.length, 1)
-    assert.equal(state.subtitlePreviewWordList.value.map((word) => word.text).join(''), '这个产品轻松解决日常小麻烦')
-    assert.equal(scheduledLayouts, 0, 'initial dependency collection must not schedule a layout')
-    for (const update of [
-      () => { state.createForm.subtitleFontSize = 'large' },
-      () => { state.createForm.subtitleStyle = 'yellow_keyword' },
-      () => { state.createForm.subtitlePositionMode = 'bottom_center' },
-      () => { setupDependencies.isEn.value = true }
-    ]) {
-      const previous = scheduledLayouts
-      update()
-      await vue.nextTick()
-      assert.equal(scheduledLayouts, previous + 1, 'preview inputs must still trigger recomputation after setup')
-    }
-    assert.equal(state.subtitlePreviewWordList.value.map((word) => word.text).join(''), 'Today only40% offwith fast shipping')
-    console.log('Vue synchronous preview startup and reactive recomputation regression passed')
-  } finally {
-    scope.stop()
-  }
+  const html = await require('vue/server-renderer').renderToString(app)
+  assert.match(html,/Price flash/)
+  assert.match(html,/fx-price/)
+  assert.equal((html.match(/class="tile"/g)||[]).length,6)
   const payloadStart = source.indexOf('function getSubtitlePayload() {')
   const payloadEnd = source.indexOf('\nasync function ensureBgmReadyForGeneration', payloadStart)
   const payloadForm = { subtitleEnabled: true, subtitleFontSize: 'extra_large' }
@@ -194,39 +177,25 @@ const path = require('node:path')
   assert.match(source, /label: isEn.value \? 'Large' : '大', value: 'large'/)
   assert.match(source, /label: isEn.value \? 'Extra large' : '特大', value: 'extra_large'/)
   assert.match(source, /subtitleFontSize: 'medium'/)
-  assert.match(source, /measureSubtitlePreview\(subtitlePreviewCaption.value, subtitlePreviewScreen.value/)
-  assert.match(source, /await document.fonts.ready/)
-  assert.match(source, /new ResizeObserver\(scheduleSubtitlePreviewLayout\)/)
-  assert.match(source, /subtitlePreviewObserver\?\.disconnect\(\)/)
-  const previewCss = source.slice(source.indexOf('.subtitle-style-preview {'), source.indexOf('.library-select :deep'))
-  assert.match(previewCss, /\.subtitle-preview-screen \{[^}]*container-type: inline-size;/)
-  assert.match(previewCss, /\.subtitle-preview-screen \{[^}]*padding: 0;/)
-  const screenCss = previewCss.match(/\.subtitle-preview-screen \{([^}]+)\}/)[1]
-  assert.match(screenCss, /aspect-ratio: 2 \/ 1;/, 'preview height must grow with canvas width for padded two-line captions')
-  assert.match(screenCss, /min-height: 158px;/, 'narrow preview must retain its minimum safe height')
-  assert.doesNotMatch(screenCss, /(?:^|;)\s*(?:height|max-height):/, 'preview must not cap its responsive height')
-  assert.match(previewCss, /\.subtitle-preview-caption \{[^}]*width: max-content;/)
-  assert.match(previewCss, /\.subtitle-preview-caption \{[^}]*box-sizing: border-box;/)
-  assert.doesNotMatch(previewCss, /overflow-wrap: anywhere|max-width: calc\(100% - 24px\)/)
-  assert.match(previewCss, /\.subtitle-preview-line \{[^}]*white-space: pre;/)
-  assert.match(previewCss, /font-size: var\(--subtitle-preview-font-size\)/)
-  assert.doesNotMatch(previewCss, /--subtitle-preview-font-size:\s*\d+px/)
-  const styleConfig = source.slice(source.indexOf('const subtitleStyleOptions = ['), source.indexOf('const subtitlePositionOptions = ['))
-  const styles = [...styleConfig.matchAll(/value: '([^']+)'/g)].map((match) => match[1])
-  assert.equal(styles.length, 11)
-  for (const style of styles) {
-    for (const rule of previewCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (rule[1].includes(`.is-${style}`) && rule[1].includes('.subtitle-preview-caption')) {
-        assert.doesNotMatch(rule[2], /(?:^|;)\s*(?:font-size|--subtitle-preview-font-size):/, `${style} must inherit the shared size`)
-      }
-    }
-  }
-  assert.match(source, /v-for="\(line, lineIndex\) in subtitlePreviewLines"/)
-  assert.match(source, /word.tokenIndex \* 0.3/)
-  assert.match(source, /@keyframes subtitle-word-highlight/)
-  assert.match(source, /Noto Serif CJK SC/)
+  const config = { subtitleMode:'random', subtitlePool:['classic_white','chalk'], subtitleEffect:'template' }
+  const snapshot = capture(config, {value:true})
+  config.subtitlePool.pop()
+  assert.deepEqual(snapshot.subtitlePool, ['classic_white','chalk'])
+  assert.equal(snapshot.subtitleEffect, 'template')
+  assert.match(studio, /measureSubtitlePreview\(caption.value, screen.value/)
+  assert.match(studio, /await document.fonts.ready/)
+  assert.match(studio, /new ResizeObserver\(measure\)/)
+  assert.match(studio, /observer\?\.disconnect\(\)/)
+  assert.match(studio, /\.subtitle-preview-screen \{[^}]*container-type: inline-size;/)
+  assert.match(studio, /\.subtitle-preview-screen \{[^}]*padding: 0;/)
+  assert.match(studio, /aspect-ratio: 2 \/ 1;/)
+  assert.match(studio, /min-height: 158px;/)
+  assert.match(studio, /\.subtitle-preview-caption \{[^}]*width: max-content;/)
+  assert.match(studio, /\.subtitle-preview-caption \{[^}]*box-sizing: border-box;/)
+  assert.match(studio, /\.subtitle-preview-line \{[^}]*white-space: pre;/)
+  assert.match(studio, /Noto Serif CJK SC/)
   assert.match(source, /:title="subtitleKaraokeResultNotice"/)
-  assert.doesNotMatch(source, /has-karaoke-preview \.subtitle-preview-caption::after/)
+  assert.match(source, /:checks="currentGenerationTask.subtitleChecks"/)
   console.log('subtitle preview and result behavior tests passed')
 })().catch((error) => {
   console.error(error)

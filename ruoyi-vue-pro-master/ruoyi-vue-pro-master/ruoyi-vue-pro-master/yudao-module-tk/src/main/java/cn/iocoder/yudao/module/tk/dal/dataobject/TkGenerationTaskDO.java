@@ -147,6 +147,8 @@ public class TkGenerationTaskDO extends TenantBaseDO {
     private String subtitleKaraokeStatus;
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private String subtitleKaraokeReason;
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private java.util.Map<String, Integer> subtitleChecks;
 
     private String subtitleTimelineUrl;
 

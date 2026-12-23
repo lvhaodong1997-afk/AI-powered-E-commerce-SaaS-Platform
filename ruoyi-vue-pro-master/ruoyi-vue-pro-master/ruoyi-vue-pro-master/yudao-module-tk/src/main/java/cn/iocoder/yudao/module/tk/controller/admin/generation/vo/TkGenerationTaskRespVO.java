@@ -77,6 +77,7 @@ public class TkGenerationTaskRespVO {
     private String subtitleQualityUrl;
     private String subtitleKaraokeStatus;
     private String subtitleKaraokeReason;
+    private java.util.Map<String, Integer> subtitleChecks;
     private String subtitleTimelineUrl;
     private String subtitleVisualAnalysisUrl;
     private String subtitleLayoutUrl;

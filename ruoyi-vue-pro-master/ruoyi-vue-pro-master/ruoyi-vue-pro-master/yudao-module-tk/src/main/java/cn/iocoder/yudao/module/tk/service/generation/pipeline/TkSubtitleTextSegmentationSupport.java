@@ -3,11 +3,22 @@ package cn.iocoder.yudao.module.tk.service.generation.pipeline;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.IntPredicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Shared, local text boundaries for caption chunks and visible lines. */
 final class TkSubtitleTextSegmentationSupport {
 
     static final int CJK_LINE_WEIGHT = 18;
+    private static final String NUMBER = "(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:[.,]\\d+)?";
+    static final Pattern AMOUNT = Pattern.compile("[￥¥$€£₹₩]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:[.,]\\d+)?[%％]?(?![a-zA-Z0-9])");
+    static final Pattern OFFER = Pattern.compile("(?:[￥¥$€£₹₩]\\s*" + NUMBER
+            + "|" + NUMBER + "\\s*(?:%|％)(?:\\s*off\\b)?|" + NUMBER
+            + "\\s*(?:元|块|折|美元|欧元|英镑|USD\\b|EUR\\b|off\\b))", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PRODUCT = Pattern.compile("(?:(?:[A-Za-z][a-zA-Z-]*|(?:iphone|galaxy|pixel|ipad|macbook|redmi|xiaomi|spf|(?-i:[A-Z][a-zA-Z-]+))\\s+)\\d+[a-zA-Z0-9+.-]*"
+            + "(?:\\s+(?:Pro|Max|Ultra|Plus|Mini|SE|Air)){0,2}"
+            + "|买一送一|free\\s+shipping|buy\\s+one\\s+get\\s+one)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern QUANTITY = Pattern.compile(NUMBER + "\\s*(?:ml|kg|mg|cm|mm|GB|TB|mAh|oz|g|L|W|毫升|公斤|千克|厘米|克|件|瓶|折)(?![a-z])", Pattern.CASE_INSENSITIVE);
     private static final String SENTENCE_ENDINGS = "。！？!?；;.";
     private static final String PUNCTUATION = "，,、。！？!?；;：:.”’」』）)]}》〉";
     private static final String OPENING_PUNCTUATION = "“‘「『（([{《〈";
@@ -135,8 +146,14 @@ final class TkSubtitleTextSegmentationSupport {
         return boundaryPriority(text, offset, text.codePointBefore(offset), text.codePointAt(offset));
     }
 
-    private static boolean[] protectedBoundaries(String text) {
+    static boolean[] protectedBoundaries(String text) {
         boolean[] boundaries = new boolean[text.length() + 1];
+        for (Pattern pattern : new Pattern[]{OFFER, PRODUCT, QUANTITY}) {
+            Matcher matcher = pattern.matcher(text);
+            while (matcher.find()) {
+                java.util.Arrays.fill(boundaries, matcher.start() + 1, matcher.end(), true);
+            }
+        }
         for (String phrase : PROTECTED_PHRASES) {
             for (int start = text.indexOf(phrase); start >= 0; start = text.indexOf(phrase, start + 1)) {
                 for (int offset = start + 1; offset < start + phrase.length(); offset++) {

@@ -469,6 +469,9 @@
         <el-descriptions-item label="字幕状态">
           {{ enabledStatusLabel(selectedGenerationDetail.subtitleEnabled, true) }}
         </el-descriptions-item>
+        <el-descriptions-item v-if="selectedGenerationDetail.subtitleChecks" label="字幕质检">
+          <SubtitleChecks :checks="selectedGenerationDetail.subtitleChecks" :english="localeStore.getCurrentLocale.lang.startsWith('en')" />
+        </el-descriptions-item>
         <el-descriptions-item label="字幕">{{
           selectedGenerationDetail.subtitleUrl || '-'
         }}</el-descriptions-item>
@@ -534,6 +537,8 @@
 </template>
 
 <script setup lang="ts">
+import SubtitleChecks from './components/SubtitleChecks.vue'
+import { useLocaleStore } from '@/store/modules/locale'
 import {
   TkGenerationApi,
   TkGenerationTaskSummaryVO,
@@ -556,6 +561,7 @@ import { formatTimestamp } from '@/utils/formatTime'
 import { buildClipPlanDetails, buildClipSectionSummary, ClipPlanDetailItem } from './clipPlan'
 
 defineOptions({ name: 'TkGeneration' })
+const localeStore = useLocaleStore()
 
 const TK_GENERATION_REPLAY_KEY = 'tk:generation:replay'
 const { push } = useRouter()

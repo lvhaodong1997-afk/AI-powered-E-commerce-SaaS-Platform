@@ -129,6 +129,9 @@ public class DefaultTkVideoRenderService implements TkVideoRenderService {
             TkSubtitleKaraokeQuality karaoke = TkSubtitleKaraokeQuality.inspect(task, subtitleAssets.timeline);
             result.setSubtitleKaraokeStatus(karaoke.getStatus());
             result.setSubtitleKaraokeReason(karaoke.getReason());
+            if (subtitleAssets.layout != null) {
+                result.setSubtitleChecks(TkSubtitleChecks.inspect(task, subtitleAssets.layout, karaoke));
+            }
             completed = true;
             return result;
         } catch (Exception ex) {
@@ -154,7 +157,9 @@ public class DefaultTkVideoRenderService implements TkVideoRenderService {
         if (Boolean.FALSE.equals(task.getSubtitleEnabled()) || audioFile == null) {
             return assets;
         }
-        List<String> keywords = keywordHighlightService.resolveKeywords(task, task.getScriptText());
+        String narration = TkNativeOpeningSupport.resolveNarrationScript(task.getScriptText(),
+                task.getSegmentTimeline(), task.getOpeningProcessMode());
+        List<String> keywords = keywordHighlightService.resolveKeywords(task, narration);
         assets.timeline = buildSubtitleTimeline(task, audioFile, keywords);
         assets.visualAnalysis = visualAnalysisService.analyze(videoFile, clipPlan);
         assets.layout = subtitleLayoutService.layout(task, assets.timeline, assets.visualAnalysis);

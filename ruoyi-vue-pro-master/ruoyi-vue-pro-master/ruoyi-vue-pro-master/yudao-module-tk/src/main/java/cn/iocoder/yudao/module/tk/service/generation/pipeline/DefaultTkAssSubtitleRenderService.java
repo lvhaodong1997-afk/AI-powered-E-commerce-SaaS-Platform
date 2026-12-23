@@ -24,6 +24,10 @@ public class DefaultTkAssSubtitleRenderService implements TkAssSubtitleRenderSer
     public File render(TkGenerationTaskDO task, TkSubtitleLayout layout, File targetFile) {
         StringBuilder ass = new StringBuilder();
         SubtitleStyle style = resolveStyle(task);
+        layout.setFittedSegments(0);
+        layout.setMinimumScale(100);
+        String effect = TkSubtitleTemplates.motion(task);
+        boolean translucent = TkSubtitleTemplates.style(task.getSubtitleStyle()).path("translucent").asBoolean();
         ass.append("[Script Info]\n")
                 .append("ScriptType: v4.00+\n")
                 .append("PlayResX: 1080\n")
@@ -50,26 +54,36 @@ public class DefaultTkAssSubtitleRenderService implements TkAssSubtitleRenderSer
         for (TkSubtitleSegment segment : displaySegments) {
             TkSubtitleLineBreakSupport metrics = metrics(style, segment);
             CaptionLines lines = captionLines(segment, metrics);
+            int scale = metrics.scale(lines.text);
+            if ("pop".equals(effect) || "bounce".equals(effect) || "price".equals(effect)) {
+                scale = Math.max(1, Math.min(scale, (int) (metrics.safeWidth() * 100 / 1.18
+                        / Math.max(1, lines.text.stream().mapToDouble(metrics::width).max().orElse(1)))));
+            }
+            if (scale < 100) layout.recordFit(scale);
             ass.append("Dialogue: 0,")
                     .append(formatAssTime(segment.getStart())).append(',')
                     .append(formatAssTime(segment.getEnd())).append(',')
                     .append("Default,,0,0,0,,")
                     .append("{\\pos(").append(segment.getX()).append(',').append(segment.getY()).append(")}")
-                    .append(horizontalFit(metrics, lines))
-                    .append(renderText(task, style, segment, lines))
+                    .append(scale < 100 ? resize(scale) : "")
+                    .append(translucent ? "{\\3a&H66&}" : "")
+                    .append("fade".equals(effect) ? "{\\fad(120,100)}" : "")
+                    .append(renderText(task, style, segment, lines, effect, scale))
                     .append('\n');
         }
         FileUtil.writeUtf8String(ass.toString(), targetFile);
         return targetFile;
     }
 
-    private String renderText(TkGenerationTaskDO task, SubtitleStyle style, TkSubtitleSegment segment, CaptionLines caption) {
-        if (!Boolean.TRUE.equals(task.getSubtitleKaraokeEnabled()) || !canRenderKaraoke(segment)) {
-            return "{\\1c" + toAssColor(style.primaryColor) + "}" + renderPlainText(task, style, segment, caption.text);
+    private String renderText(TkGenerationTaskDO task, SubtitleStyle style, TkSubtitleSegment segment, CaptionLines caption,
+                              String effect, int scale) {
+        if (!TkSubtitleTemplates.timed(effect) || !canRenderKaraoke(segment)) {
+            return "{\\1c" + toAssColor(style.primaryColor) + "}" + renderPlainText(task, style, segment, caption.text, effect, scale);
         }
         StringBuilder text = new StringBuilder();
         List<List<TkSubtitleWord>> lines = caption.words;
-        boolean mostlyEnglish = isMostlyEnglish(segment.getText());
+        boolean mostlyEnglish = isMostlyEnglish(segment.getText()) && wordBoundaries(normalizeDisplayText(segment.getText()),
+                restoreCjkWordSpacing(segment)) == null;
         long karaokeCursor = 0L;
         for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
             if (lineIndex > 0) {
@@ -93,6 +107,23 @@ public class DefaultTkAssSubtitleRenderService implements TkAssSubtitleRenderSer
                 }
                 if (wordIndex == line.size() - 1) {
                     wordText = wordText.stripTrailing();
+                }
+                if (!"sweep".equals(effect)) {
+                    int from = (int) Math.round((word.getStart() - segment.getStart()) * 1000);
+                    int to = Math.max(from + 1, (int) Math.round((word.getEnd() - segment.getStart()) * 1000));
+                    String color = toAssColor(waitingColor);
+                    text.append("{\\1c").append(color).append('}');
+                    if ("pop".equals(effect)) {
+                        text.append(pulse(scale, from, to, keyword ? color : toAssColor(style.activeColor), color));
+                    } else {
+                        boolean typed = "type".equals(effect);
+                        text.append("{\\alpha&HFF&");
+                        if (!typed) text.append("\\fscx").append(scale * 8 / 10).append("\\fscy").append(scale * 8 / 10);
+                        text.append("\\t(").append(from).append(',').append(Math.min(to, from + (typed ? 1 : 90)))
+                                .append(",\\alpha&H00&\\fscx").append(scale).append("\\fscy").append(scale).append(")}");
+                    }
+                    text.append(escapeAssText(wordText));
+                    continue;
                 }
                 // Empty k syllables preserve silence on libass < 0.17, where kt is unsupported.
                 long start = Math.max(karaokeCursor, Math.round((word.getStart() - segment.getStart()) * 100));
@@ -213,9 +244,15 @@ public class DefaultTkAssSubtitleRenderService implements TkAssSubtitleRenderSer
                 style.outline, style.shadow, segment.getX());
     }
 
-    private String horizontalFit(TkSubtitleLineBreakSupport metrics, CaptionLines lines) {
-        int scale = metrics.scale(lines.text);
-        return scale < 100 ? "{\\fscx" + scale + "\\fscy" + scale + "}" : "";
+    private String resize(int scale) {
+        return "{\\fscx" + scale + "\\fscy" + scale + "}";
+    }
+
+    private String pulse(int scale, int from, int to, String active, String base) {
+        int peak = scale * 118 / 100;
+        int ramp = Math.min(95, (to - from) / 2);
+        return resize(scale) + "{\\t(" + from + "," + (from + ramp) + ",\\fscx" + peak + "\\fscy" + peak + "\\1c" + active
+                + ")\\t(" + (to - ramp) + "," + to + ",\\fscx" + scale + "\\fscy" + scale + "\\1c" + base + ")}";
     }
 
     private CaptionLines captionLines(TkSubtitleSegment segment, TkSubtitleLineBreakSupport metrics) {
@@ -315,20 +352,34 @@ public class DefaultTkAssSubtitleRenderService implements TkAssSubtitleRenderSer
         return Character.isLetterOrDigit(ch);
     }
 
-    private String renderPlainText(TkGenerationTaskDO task, SubtitleStyle style, TkSubtitleSegment segment, List<String> lines) {
+    private String renderPlainText(TkGenerationTaskDO task, SubtitleStyle style, TkSubtitleSegment segment, List<String> lines,
+                                   String effect, int scale) {
         String source = normalizeDisplayText(segment.getText());
         List<int[]> ranges = new ArrayList<>();
-        if (!Boolean.FALSE.equals(task.getSubtitleKeywordEnabled()) && segment.getWords() != null) {
-            Set<String> keywords = new HashSet<>();
-            for (TkSubtitleWord word : segment.getWords()) {
-                if (word.isKeyword() && StrUtil.isNotBlank(word.getText())) {
-                    keywords.add(word.getText());
+        if ("price".equals(effect)) {
+            java.util.regex.Matcher matcher = TkSubtitleTextSegmentationSupport.OFFER.matcher(source);
+            while (matcher.find()) ranges.add(new int[]{matcher.start(), matcher.end()});
+        } else if (!Boolean.FALSE.equals(task.getSubtitleKeywordEnabled()) && segment.getWords() != null) {
+            List<TkSubtitleWord> aligned = restoreCjkWordSpacing(segment);
+            if (wordBoundaries(source, aligned) != null) {
+                int offset = 0;
+                for (TkSubtitleWord word : aligned) {
+                    int next = offset + word.getText().length();
+                    if (word.isKeyword()) ranges.add(new int[]{offset + word.getText().length() - word.getText().stripLeading().length(), next});
+                    offset = next;
                 }
-            }
-            // Search visible source only: generated ASS colors must never become match candidates.
-            for (String keyword : keywords) {
-                for (int from = source.indexOf(keyword); from >= 0; from = source.indexOf(keyword, from + 1)) {
-                    ranges.add(new int[]{from, from + keyword.length()});
+            } else {
+                Set<String> keywords = new HashSet<>();
+                for (TkSubtitleWord word : segment.getWords()) {
+                    if (word.isKeyword() && StrUtil.isNotBlank(word.getText())) {
+                        keywords.add(word.getText());
+                    }
+                }
+                // Legacy metadata may contain only highlighted words rather than the full text.
+                for (String keyword : keywords) {
+                    for (int from = source.indexOf(keyword); from >= 0; from = source.indexOf(keyword, from + 1)) {
+                        ranges.add(new int[]{from, from + keyword.length()});
+                    }
                 }
             }
         }
@@ -355,10 +406,17 @@ public class DefaultTkAssSubtitleRenderService implements TkAssSubtitleRenderSer
                 if (start >= end) {
                     continue;
                 }
-                rendered.append(escapeAssText(source.substring(cursor, start)))
-                        .append("{\\c").append(toAssColor(style.keywordColor)).append('}')
-                        .append(escapeAssText(source.substring(start, end)))
-                        .append("{\\c").append(toAssColor(style.primaryColor)).append('}');
+                String accent = toAssColor(style.keywordColor);
+                rendered.append(escapeAssText(source.substring(cursor, start))).append("{\\c").append(accent).append('}');
+                if ("price".equals(effect)) rendered.append(resize(scale * 118 / 100));
+                if ("bounce".equals(effect)) rendered.append(pulse(scale, 0, 310, accent, accent));
+                if ("marker".equals(effect)) rendered.append("{\\3c").append(accent).append("\\bord6\\1c")
+                        .append(contrast(style.keywordColor)).append('}');
+                rendered.append(escapeAssText(source.substring(start, end)));
+                if ("price".equals(effect) || "bounce".equals(effect)) rendered.append(resize(scale));
+                if ("marker".equals(effect)) rendered.append("{\\3c").append(toAssColor(style.outlineColor))
+                        .append("\\bord").append(style.outline).append('}');
+                rendered.append("{\\c").append(toAssColor(style.primaryColor)).append('}');
                 cursor = end;
             }
             rendered.append(escapeAssText(source.substring(cursor, lineEnd)));
@@ -397,56 +455,19 @@ public class DefaultTkAssSubtitleRenderService implements TkAssSubtitleRenderSer
     }
 
     private static SubtitleStyle resolveStyle(TkGenerationTaskDO task) {
-        String style = StrUtil.blankToDefault(task.getSubtitleStyle(), "classic_white");
-        int fontSize = resolveFontSize(task.getSubtitleFontSize());
-        String activeColor = StrUtil.blankToDefault(task.getSubtitleActiveColor(), "#35F27A");
-        String keywordColor = StrUtil.blankToDefault(task.getSubtitleKeywordColor(), "#FFD84D");
-        if (StrUtil.equals(style, "promo_bold")) {
-            return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#FFF200", "#FF3B30", "#FFFFFF", "#2B0505",
-                    "#E02020", 3, 3, 0, 2, -1, 0);
-        }
-        if (StrUtil.equals(style, "tiktok_large")) {
-            return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#FFFFFF", "#00F2FF", "#FF3B8D", "#080A12",
-                    "#000000", 1, 6, 2, 2, -1, 0);
-        }
-        if (StrUtil.equals(style, "clean_product")) {
-            return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#131F2A", activeColor, "#1677FF", "#D5E4F0",
-                    "#F8FBFF", 3, 2, 0, 2, -1, 0);
-        }
-        if (StrUtil.equals(style, "yellow_keyword")) {
-            return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#FFFFFF", activeColor, keywordColor, "#111111",
-                    "#000000", 1, 5, 0, 2, -1, 0);
-        }
-        if (StrUtil.equals(style, "neon_pop")) {
-            return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#00F2FF", "#35F27A", "#FF6BC8", "#080A12",
-                    "#000000", 1, 5, 2, 2, -1, 0);
-        }
-        if (StrUtil.equals(style, "yellow_story")) {
-            return new SubtitleStyle("Noto Serif CJK SC", fontSize, "#FFE837", "#FFFFFF", "#FF3D00", "#151515",
-                    "#000000", 1, 3, 2, 2, -1, -1);
-        }
-        if (StrUtil.equals(style, "price_flash")) {
-            return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#FFFF00", "#FFFFFF", "#FF6600", "#000000",
-                    "#111111", 3, 4, 0, 2, -1, 0);
-        }
-        if (StrUtil.equals(style, "step_card")) {
-            return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#101A22", activeColor, "#0EA5E9", "#CBD5E1",
-                    "#F8FAFC", 3, 2, 0, 2, -1, 0);
-        }
-        if (StrUtil.equals(style, "brand_minimal")) {
-            return new SubtitleStyle("Noto Serif CJK SC", fontSize, "#374151", "#2563EB", "#2563EB", "#CBD5E1",
-                    "#FFFFFF", 3, 2, 0, 2, 0, 0);
-        }
-        if (StrUtil.equals(style, "comment_bubble")) {
-            return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#101A22", "#1677FF", "#1677FF", "#D6E1EA",
-                    "#FFFFFF", 3, 2, 1, 2, -1, 0);
-        }
-        return new SubtitleStyle("Noto Sans CJK SC", fontSize, "#FFFFFF", activeColor, keywordColor, "#000000",
-                "#000000", 1, 4, 1, 2, -1, 0);
+        com.fasterxml.jackson.databind.JsonNode preset = TkSubtitleTemplates.style(task.getSubtitleStyle());
+        String active = preset.path("active").asText(), accent = preset.path("accent").asText();
+        if ("#35F27A".equals(active)) active = StrUtil.blankToDefault(task.getSubtitleActiveColor(), active);
+        if ("#FFD84D".equals(accent)) accent = StrUtil.blankToDefault(task.getSubtitleKeywordColor(), accent);
+        return new SubtitleStyle(preset.path("serif").asBoolean() ? "Noto Serif CJK SC" : "Noto Sans CJK SC",
+                fontSize(task), preset.path("ink").asText(), active, accent, preset.path("edge").asText(),
+                preset.path("back").asText("#000000"), preset.path("box").asBoolean() ? 3 : 1,
+                preset.path("stroke").asInt(), preset.path("shadow").asInt(), 2,
+                preset.path("light").asBoolean() ? 0 : -1, preset.path("italic").asBoolean() ? -1 : 0);
     }
 
     static int fontSize(TkGenerationTaskDO task) {
-        return resolveStyle(task).fontSize;
+        return resolveFontSize(task.getSubtitleFontSize());
     }
 
     private static int resolveFontSize(String value) {
@@ -462,9 +483,14 @@ public class DefaultTkAssSubtitleRenderService implements TkAssSubtitleRenderSer
         return 68;
     }
 
+    private String contrast(String color) {
+        int rgb = color.matches("#[0-9a-fA-F]{6}") ? Integer.parseInt(color.substring(1), 16) : 0;
+        return (rgb >> 16) * 299 + (rgb >> 8 & 255) * 587 + (rgb & 255) * 114 > 145000 ? "&H00111111" : "&H00FFFFFF";
+    }
+
     private String toAssColor(String hexColor) {
         String normalized = StrUtil.blankToDefault(hexColor, "#FFFFFF").replace("#", "");
-        if (normalized.length() == 6) {
+        if (normalized.matches("[0-9a-fA-F]{6}")) {
             String rr = normalized.substring(0, 2);
             String gg = normalized.substring(2, 4);
             String bb = normalized.substring(4, 6);

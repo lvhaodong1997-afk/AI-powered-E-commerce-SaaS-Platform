@@ -77,6 +77,12 @@ public class TkGenerationTaskCreateReqVO {
     private Integer audioMixVersion;
     private Boolean subtitleEnabled;
     private String subtitleStyle;
+    @javax.validation.constraints.Pattern(regexp = "fixed|smart|random")
+    private String subtitleMode;
+    @Size(max = 30)
+    private List<String> subtitlePool;
+    @javax.validation.constraints.Pattern(regexp = "template|sweep|pop|reveal|fade|bounce|marker|price|type|still")
+    private String subtitleEffect;
     private String subtitlePositionMode;
     private Boolean subtitleKeywordEnabled;
     private String subtitleKeywords;

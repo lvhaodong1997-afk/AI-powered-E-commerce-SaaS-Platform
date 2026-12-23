@@ -143,7 +143,8 @@ class TkSubtitleDeliveryTest {
             TkGenerationTaskDO task = TkGenerationTaskDO.builder().subtitleFontSize("medium")
                     .subtitleStyle("classic_white").subtitleKaraokeEnabled(karaoke).build();
             Object style = ReflectionTestUtils.invokeMethod(renderer, "resolveStyle", task);
-            String ass = ReflectionTestUtils.invokeMethod(renderer, "renderText", task, style, segment, lines);
+            String ass = ReflectionTestUtils.invokeMethod(renderer, "renderText", task, style, segment, lines,
+                    karaoke ? "sweep" : "still", 100);
             assertNotNull(ass);
             rendered.add(ass.replaceAll("\\{[^}]*}", ""));
             if (karaoke) {

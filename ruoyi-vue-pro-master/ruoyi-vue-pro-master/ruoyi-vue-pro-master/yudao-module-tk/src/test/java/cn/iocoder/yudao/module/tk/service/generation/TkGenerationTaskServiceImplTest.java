@@ -59,9 +59,10 @@ class TkGenerationTaskServiceImplTest {
         when(tasks.selectById(1L)).thenReturn(task);
         when(logs.selectOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(
                 cn.iocoder.yudao.module.tk.dal.dataobject.TkBusinessLogDO.builder().detailJson(
-                        "{\"subtitleKaraokeStatus\":\"partial\",\"subtitleKaraokeReason\":\"mismatched words\",\"subtitleQualityUrl\":\"https://example.com/quality.json\"}").build());
+                        "{\"subtitleKaraokeStatus\":\"partial\",\"subtitleKaraokeReason\":\"mismatched words\",\"subtitleQualityUrl\":\"https://example.com/quality.json\",\"subtitleChecks\":{\"timingCoverage\":820}}").build());
         TkGenerationTaskDO detail=service.getGenerationTask(1L);
         assertEquals("partial",detail.getSubtitleKaraokeStatus());
+        assertEquals(820, detail.getSubtitleChecks().get("timingCoverage"));
         assertEquals("mismatched words",detail.getSubtitleKaraokeReason());
         assertEquals("https://example.com/quality.json",detail.getSubtitleQualityUrl());
         when(logs.selectOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(null);
@@ -560,11 +561,23 @@ class TkGenerationTaskServiceImplTest {
             return 1;
         }).when(taskMapper).insert(any(TkGenerationTaskDO.class));
 
+        reqVO.setSubtitleMode("random");
+        reqVO.setSubtitlePool(Arrays.asList("chalk", "price_flash"));
+        reqVO.setSubtitleEffect("template");
         List<Long> ids = service.createGenerationTasks(reqVO);
 
         assertEquals(Arrays.asList(1000L, 1001L, 1002L, 1003L), ids);
         ArgumentCaptor<TkGenerationTaskDO> captor = ArgumentCaptor.forClass(TkGenerationTaskDO.class);
         verify(taskMapper, times(4)).insert(captor.capture());
+        List<TkGenerationTaskDO> tasks = captor.getAllValues();
+        assertEquals(2, tasks.stream().map(TkGenerationTaskDO::getSubtitleStyle).distinct().count());
+        assertEquals(tasks.get(0).getSubtitleStyle(), tasks.get(2).getSubtitleStyle());
+        for (TkGenerationTaskDO task : tasks) {
+            boolean chalk = "chalk".equals(task.getSubtitleStyle());
+            assertEquals(chalk, task.getSubtitleKaraokeEnabled());
+            assertEquals(chalk ? "type" : "price", cn.iocoder.yudao.framework.common.util.json.JsonUtils
+                    .parseTree(task.getGenerationRouteConfig()).path("subtitleEffect").asText());
+        }
         assertEquals(Arrays.asList(101L, 101L, 102L, 102L),
                 captor.getAllValues().stream().map(TkGenerationTaskDO::getScriptOptionId).collect(java.util.stream.Collectors.toList()));
         assertEquals(Arrays.asList(700L, 700L, 700L, 700L),

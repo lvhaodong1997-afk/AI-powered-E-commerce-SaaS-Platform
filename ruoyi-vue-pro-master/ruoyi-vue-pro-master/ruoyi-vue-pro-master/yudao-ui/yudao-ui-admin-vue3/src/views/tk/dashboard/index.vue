@@ -1082,80 +1082,16 @@
                 </button>
                 <template v-if="createForm.subtitleEnabled && subtitleConfigExpanded">
                   <div class="config-drawer-body">
-                  <div class="subtitle-grid">
-                    <div>
-                      <label>{{ copy.subtitleStyleLabel }}</label>
-                      <el-select v-model="createForm.subtitleStyle" class="library-select">
-                        <el-option
-                          v-for="item in subtitleStyleOptions"
-                          :key="item.value"
-                          :label="localizedOption(item)"
-                          :value="item.value"
-                        />
-                      </el-select>
-                    </div>
-                    <div>
-                      <label>{{ copy.subtitlePositionLabel }}</label>
-                      <el-select v-model="createForm.subtitlePositionMode" class="library-select">
-                        <el-option
-                          v-for="item in subtitlePositionOptions"
-                          :key="item.value"
-                          :label="localizedOption(item)"
-                          :value="item.value"
-                        />
-                      </el-select>
-                    </div>
-                    <div>
-                      <label>{{ copy.subtitleFontSizeLabel }}</label>
-                      <el-segmented
-                        v-model="createForm.subtitleFontSize"
-                        :options="subtitleFontSizeOptions"
-                      />
-                    </div>
-                    <div class="subtitle-switch-row">
-                      <el-checkbox v-model="createForm.subtitleKeywordEnabled">
-                        {{ copy.subtitleKeywordEnabled }}
-                      </el-checkbox>
-                      <el-checkbox v-model="createForm.subtitleKaraokeEnabled">
-                        {{ copy.subtitleKaraokeEnabled }}
-                      </el-checkbox>
-                    </div>
-                  </div>
-                  <el-input
-                    v-if="createForm.subtitleKeywordEnabled"
-                    v-model="createForm.subtitleKeywords"
-                    class="subtitle-keywords"
-                    :placeholder="copy.subtitleKeywordsPlaceholder"
-                    clearable
-                  />
-                  <div class="subtitle-style-preview" :class="subtitlePreviewClasses">
-                    <div ref="subtitlePreviewScreen" class="subtitle-preview-screen">
-                      <div
-                        ref="subtitlePreviewCaption"
-                        class="subtitle-preview-caption"
-                        :style="{ '--subtitle-preview-font-size': subtitlePreviewMeasuredFontSize || subtitlePreviewFontSize(createForm.subtitleFontSize) }"
-                      >
-                        <span v-for="(line, lineIndex) in subtitlePreviewLines" :key="lineIndex" class="subtitle-preview-line">
-                          <span
-                            v-for="word in line"
-                            :key="word.tokenIndex"
-                            :class="{ 'is-keyword': subtitlePreviewUsesEmphasis && word.keyword }"
-                            :style="{ '--word-delay': `${word.tokenIndex * 0.3}s` }"
-                            >{{ word.text }}</span
-                          >
-                        </span>
-                      </div>
-                      <div class="subtitle-position-guide" aria-hidden="true">
-                        <span class="guide-top"></span>
-                        <span class="guide-upper"></span>
-                        <span class="guide-middle"></span>
-                        <span class="guide-bottom"></span>
-                        <span class="guide-left-lower"></span>
-                      </div>
-                    </div>
-                    <small>{{ localizedSubtitleStyleDescription }}</small>
-                  </div>
-                  <small class="field-hint">{{ copy.subtitleHint }}</small>
+                    <SubtitleStudio
+                      :settings="createForm"
+                      :english="isEn"
+                      :script="subtitleScript"
+                      :cover="selectedLibrary?.coverUrl"
+                      :video="selectedLibrary?.previewVideoUrl"
+                      :positions="subtitlePositionOptions"
+                      :sizes="subtitleFontSizeOptions"
+                      @change="Object.assign(createForm, $event)"
+                    />
                   </div>
                 </template>
               </div>
@@ -1289,6 +1225,7 @@
                   <div class="generation-result-name">
                     {{ currentGenerationOutputDisplayName }}
                   </div>
+                  <SubtitleChecks v-if="currentGenerationTask.subtitleChecks" :checks="currentGenerationTask.subtitleChecks" :english="isEn" />
                   <div class="generation-result-actions">
                     <el-button
                       tag="a"
@@ -1468,7 +1405,10 @@
 <script setup lang="ts">
 import { isTenantAdministrator } from '@/utils/tenantOnboarding'
 import { useUserStore } from '@/store/modules/user'
-import { subtitlePreviewWords, karaokeResultMessage, restoreSubtitleReplay, subtitlePreviewFontSize, measureSubtitlePreview } from './subtitlePreview.mjs'
+import { karaokeResultMessage, restoreSubtitleReplay, recommendedStyle } from './subtitlePreview.mjs'
+import SubtitleStudio from './components/SubtitleStudio.vue'
+import SubtitleChecks from '../generation/components/SubtitleChecks.vue'
+import subtitleCatalog from '../../../../../../yudao-module-tk/src/main/resources/subtitle/templates.json'
 import { TkDashboardApi } from '@/api/tk/dashboard'
 import { TkBgmAssetApi, type TkBgmAssetVO } from '@/api/tk/bgm'
 import { AudioAudiencePresetApi, type AudioAudiencePresetVO } from '@/api/tk/audio-audience-preset'
@@ -1743,107 +1683,6 @@ const mimoVoiceModeOptions = [
   { label: '音色设计', value: MIMO_VOICE_MODE_DESIGN },
   { label: '音色克隆', value: MIMO_VOICE_MODE_CLONE }
 ]
-const subtitleStyleOptions = [
-  {
-    zh: '标准白字黑边',
-    en: 'Classic white outline',
-    value: 'classic_white',
-    descZh: '通用高可读白字黑边，适合所有素材兜底。',
-    descEn: 'Readable white text with dark outline for general use.',
-    previewZh: ['这个产品', '轻松解决', '日常小麻烦'],
-    previewEn: ['This product', 'fixes', 'daily hassles']
-  },
-  {
-    zh: '黄色重点词',
-    en: 'Yellow keywords',
-    value: 'yellow_keyword',
-    descZh: '保留白字黑边，自动把价格、折扣和卖点词变黄。',
-    descEn: 'White outline captions with yellow commerce keywords.',
-    previewZh: ['今天下单', '限时优惠', '直接到手'],
-    previewEn: ['Today only', '40% off', 'with fast shipping']
-  },
-  {
-    zh: 'TikTok 大字风',
-    en: 'TikTok large text',
-    value: 'tiktok_large',
-    descZh: '大字号短词组，适合口播强节奏和开头钩子。',
-    descEn: 'Large punchy chunks for hooks and creator-style voiceover.',
-    previewZh: ['别再忍了', '这个方法', '马上见效'],
-    previewEn: ['Stop scrolling', 'this trick', 'works fast']
-  },
-  {
-    zh: '促销爆款风',
-    en: 'Promo bold',
-    value: 'promo_bold',
-    descZh: '红黄促销色块，适合限时、爆款、强转化文案。',
-    descEn: 'Bold red and yellow commerce card for urgent offers.',
-    previewZh: ['爆款补货', '买一送一', '今晚结束'],
-    previewEn: ['Hot deal', 'buy one get one', 'ends tonight']
-  },
-  {
-    zh: '清爽商品讲解',
-    en: 'Clean product',
-    value: 'clean_product',
-    descZh: '浅色说明卡片，适合商品细节、教程和测评。',
-    descEn: 'Clean explainer card for product details and tutorials.',
-    previewZh: ['透气材质', '稳稳支撑', '日常更舒服'],
-    previewEn: ['Breathable design', 'steady support', 'for daily comfort']
-  },
-  {
-    zh: '霓虹撞色风',
-    en: 'Neon pop',
-    value: 'neon_pop',
-    descZh: '青粉撞色高冲击，适合年轻化种草和反差钩子。',
-    descEn: 'Cyan and pink high-impact style for social hooks.',
-    previewZh: ['这个秘密', '太好用了', '别错过'],
-    previewEn: ['This secret', 'actually works', 'do not miss it']
-  },
-  {
-    zh: '黄色情绪字',
-    en: 'Yellow story',
-    value: 'yellow_story',
-    descZh: '暖黄大字带情绪感，适合观点、痛点和反差叙事。',
-    descEn: 'Warm yellow story captions for pain points and contrast.',
-    previewZh: ['终于不用', '每天纠结', '怎么收纳了'],
-    previewEn: ['Finally', 'no more mess', 'every morning']
-  },
-  {
-    zh: '价格闪卡风',
-    en: 'Price flash',
-    value: 'price_flash',
-    descZh: '黑底黄字突出价格、折扣和限时信息。',
-    descEn: 'Black and yellow price card for discounts and urgency.',
-    previewZh: ['到手价', '$19.99', '今天有效'],
-    previewEn: ['Only today', '$19.99', 'free shipping']
-  },
-  {
-    zh: '步骤卡片风',
-    en: 'Step card',
-    value: 'step_card',
-    descZh: '清晰步骤卡片，适合使用方法、教程和对比测评。',
-    descEn: 'Step card style for how-to videos and comparisons.',
-    previewZh: ['Step 1', '套上产品', '再调节松紧'],
-    previewEn: ['Step 1', 'put it on', 'then adjust the fit']
-  },
-  {
-    zh: '品牌极简风',
-    en: 'Brand minimal',
-    value: 'brand_minimal',
-    descZh: '克制的深色字和浅色底，适合高客单、品牌感和质感商品。',
-    descEn: 'Restrained dark text on a light base for premium product videos.',
-    previewZh: ['质感升级', '细节更稳', '日常更高级'],
-    previewEn: ['Premium feel', 'steady details', 'daily upgrade']
-  },
-  {
-    zh: '评论气泡风',
-    en: 'Comment bubble',
-    value: 'comment_bubble',
-    descZh: '社媒评论气泡观感，适合用户反馈、测评和口碑表达。',
-    descEn: 'Social comment bubble style for reviews and customer proof.',
-    previewZh: ['用户说', '真的好用', '回购了'],
-    previewEn: ['They said', 'it works', 'bought again']
-  }
-]
 const subtitlePositionOptions = [
   { zh: '智能避让', en: 'Smart safe area', value: 'smart_safe' },
   { zh: '固定底部', en: 'Fixed bottom', value: 'fixed_bottom' },
@@ -2031,14 +1870,6 @@ const copy = computed(() =>
         previewing: 'Playing',
         previewVoice: 'Preview',
         subtitleTitle: 'Smart subtitles',
-        subtitleStyleLabel: 'Subtitle style',
-        subtitlePositionLabel: 'Subtitle position',
-        subtitleFontSizeLabel: 'Font size',
-        subtitleKeywordEnabled: 'Highlight keywords',
-        subtitleKaraokeEnabled: 'Karaoke timing',
-        subtitleKeywordsPlaceholder: 'Manual keywords, separated by commas',
-        subtitleHint:
-          'Subtitles are burned into the final video with dynamic positions and ASS styling.',
         bgmTitle: 'Background music',
         bgmDrawerHint: 'Choose system music or upload a track for e-commerce and lead-gen videos.',
         bgmEnabledSummary: 'On',
@@ -2347,13 +2178,6 @@ const copy = computed(() =>
         previewing: '试听中',
         previewVoice: '试听',
         subtitleTitle: '智能字幕',
-        subtitleStyleLabel: '字幕样式',
-        subtitlePositionLabel: '字幕位置',
-        subtitleFontSizeLabel: '字幕字号',
-        subtitleKeywordEnabled: '关键词高亮',
-        subtitleKaraokeEnabled: '逐字卡拉 OK',
-        subtitleKeywordsPlaceholder: '手动关键词，用逗号分隔',
-        subtitleHint: '字幕会以 ASS 样式烧录到最终视频，支持动态换位置和安全区避让。',
         bgmTitle: '背景音乐',
         bgmDrawerHint: '电商与引流素材均支持，可选择系统曲库或上传音乐。',
         bgmEnabledSummary: '已开启',
@@ -2520,99 +2344,15 @@ const subtitleFontSizeOptions = computed(() => [
   { label: isEn.value ? 'Extra large' : '特大', value: 'extra_large' }
 ])
 const localizedOption = (item: { zh: string; en: string }) => (isEn.value ? item.en : item.zh)
-const currentSubtitleStyleOption = computed(
-  () =>
-    subtitleStyleOptions.find((item) => item.value === createForm.subtitleStyle) ||
-    subtitleStyleOptions[0]
-)
-const localizedSubtitleStyleDescription = computed(() =>
-  isEn.value ? currentSubtitleStyleOption.value.descEn : currentSubtitleStyleOption.value.descZh
-)
-const localizedSubtitlePreviewParts = computed(() =>
-  isEn.value
-    ? currentSubtitleStyleOption.value.previewEn
-    : currentSubtitleStyleOption.value.previewZh
-)
-const subtitlePreviewWordList = computed(() =>
-  subtitlePreviewWords(localizedSubtitlePreviewParts.value, isEn.value)
-)
-const subtitlePreviewScreen = ref<HTMLElement>()
-const subtitlePreviewCaption = ref<HTMLElement>()
-const subtitlePreviewMeasuredFontSize = ref('')
-const measuredSubtitlePreviewLines = ref<Array<Array<{ text: string; keyword: boolean; tokenIndex: number }>>>()
-const subtitlePreviewLines = computed(() => measuredSubtitlePreviewLines.value || [
-  subtitlePreviewWordList.value.map((token, tokenIndex) => ({ ...token, tokenIndex }))
-])
-let subtitlePreviewObserver: ResizeObserver | undefined
-let subtitlePreviewFrame = 0
-let subtitlePreviewRevision = 0
-function scheduleSubtitlePreviewLayout() {
-  const revision = ++subtitlePreviewRevision
-  cancelAnimationFrame(subtitlePreviewFrame)
-  if (!subtitlePreviewScreen.value || !subtitlePreviewCaption.value) return
-  subtitlePreviewFrame = requestAnimationFrame(async () => {
-    await document.fonts.ready
-    await nextTick()
-    if (revision !== subtitlePreviewRevision || !subtitlePreviewScreen.value || !subtitlePreviewCaption.value) return
-    const result = measureSubtitlePreview(subtitlePreviewCaption.value, subtitlePreviewScreen.value,
-      createForm.subtitleFontSize, createForm.subtitleStyle, subtitlePreviewWordList.value)
-    if (result) {
-      measuredSubtitlePreviewLines.value = result.lines
-      subtitlePreviewMeasuredFontSize.value = `${result.fontSize}px`
-    }
-  })
-}
-watch(subtitlePreviewScreen, (screen) => {
-  subtitlePreviewObserver?.disconnect()
-  document.fonts.removeEventListener('loadingdone', scheduleSubtitlePreviewLayout)
-  if (screen) {
-    subtitlePreviewObserver = new ResizeObserver(scheduleSubtitlePreviewLayout)
-    subtitlePreviewObserver.observe(screen)
-    document.fonts.addEventListener('loadingdone', scheduleSubtitlePreviewLayout)
-  } else {
-    ++subtitlePreviewRevision
-    cancelAnimationFrame(subtitlePreviewFrame)
-    measuredSubtitlePreviewLines.value = undefined
-    subtitlePreviewMeasuredFontSize.value = ''
-  }
-  scheduleSubtitlePreviewLayout()
-}, { flush: 'post' })
 const subtitleKaraokeResultNotice = computed(() => karaokeResultMessage(currentGenerationTask.value, {
   partial: isEn.value
-    ? 'Karaoke partly applied. Segments without reliable word timing use plain captions.'
-    : '逐字高亮部分生效，缺少可靠逐词时间的片段已使用普通字幕。',
+    ? 'Segments without reliable word timing use plain captions.'
+    : '部分片段缺少可靠逐词时间，已使用整句字幕。',
   disabled: isEn.value
-    ? 'Karaoke unavailable. Reliable word timing was not obtained; plain captions were kept.'
-    : '逐字高亮未生效，未取得可靠逐词时间，已保留普通字幕。',
+    ? 'Word timing unavailable. Plain captions were kept.'
+    : '未取得可靠逐词时间，已保留整句字幕。',
   unknown: isEn.value ? 'Word highlighting status is unavailable for this older task.' : '该历史任务没有记录逐字高亮状态。'
 }))
-const subtitlePreviewEmphasisStyles = new Set([
-  'classic_white',
-  'clean_product',
-  'step_card',
-  'yellow_keyword',
-  'tiktok_large',
-  'promo_bold',
-  'neon_pop',
-  'yellow_story',
-  'price_flash',
-  'brand_minimal',
-  'comment_bubble'
-])
-const subtitlePreviewUsesEmphasis = computed(
-  () =>
-    createForm.subtitleKeywordEnabled &&
-    subtitlePreviewEmphasisStyles.has(createForm.subtitleStyle)
-)
-const subtitlePreviewClasses = computed(() => [
-  `is-${createForm.subtitleStyle}`,
-  `is-position-${createForm.subtitlePositionMode}`,
-  `is-size-${createForm.subtitleFontSize}`,
-  {
-    'has-keyword-preview': subtitlePreviewUsesEmphasis.value,
-    'has-karaoke-preview': createForm.subtitleKaraokeEnabled
-  }
-])
 const summary = ref<any>({})
 const libraries = ref<TkMaterialLibraryVO[]>([])
 const librariesWithId = computed(
@@ -3010,6 +2750,9 @@ const createForm = reactive<{
   openingClipEndSecond: number
   subtitleEnabled: boolean
   subtitleStyle: string
+  subtitleMode: 'fixed' | 'smart' | 'random'
+  subtitlePool: string[]
+  subtitleEffect: NonNullable<TkGenerationTaskVO['subtitleEffect']>
   subtitlePositionMode: string
   subtitleKeywordEnabled: boolean
   subtitleKeywords: string
@@ -3045,6 +2788,9 @@ const createForm = reactive<{
   openingClipEndSecond: DEFAULT_OPENING_CLIP_START + DEFAULT_OPENING_CLIP_DURATION,
   subtitleEnabled: true,
   subtitleStyle: 'classic_white',
+  subtitleMode: 'fixed',
+  subtitlePool: ['classic_white', 'tiktok_large', 'price_flash'],
+  subtitleEffect: 'template',
   subtitlePositionMode: 'smart_safe',
   subtitleKeywordEnabled: true,
   subtitleKeywords: '',
@@ -3139,9 +2885,6 @@ const handlePresetFavoriteChange = (provider: string, voiceId: string, favorite:
   if (provider === TTS_PROVIDER_QWEN) updateQwenFavorite(voiceId, favorite)
   else updateDashScopeFavorite(voiceId, favorite)
 }
-// Vue evaluates watch sources immediately, so the form must exist before registration.
-watch([subtitlePreviewWordList, () => createForm.subtitleFontSize, () => createForm.subtitleStyle,
-  () => createForm.subtitlePositionMode], scheduleSubtitlePreviewLayout, { flush: 'post' })
 const openingConfigExpanded = ref(false)
 const subtitleConfigExpanded = ref(false)
 const voiceConfigExpanded = ref(false)
@@ -3286,11 +3029,12 @@ const subtitleConfigSummary = computed(() => {
   if (!createForm.subtitleEnabled) {
     return copy.value.subtitleDisabledSummary
   }
-  return `${copy.value.subtitleEnabledSummary} · ${localizedOption(
-    currentSubtitleStyleOption.value
-  )} · ${localizedOption(currentSubtitlePositionOption.value)} · ${
-    currentSubtitleFontSizeOption.value.label
-  }`
+  const id = createForm.subtitleMode === 'smart' ? recommendedStyle(subtitleScript.value) : createForm.subtitleStyle
+  const style = subtitleCatalog.find(item => item.id === id) || subtitleCatalog[0]
+  const name = createForm.subtitleMode === 'random'
+    ? (isEn.value ? `Shuffle · ${createForm.subtitlePool.length}` : `随机组合 · ${createForm.subtitlePool.length} 款`)
+    : localizedOption(style)
+  return `${name} · ${localizedOption(currentSubtitlePositionOption.value)} · ${currentSubtitleFontSizeOption.value.label}`
 })
 const analysisResultRunning = computed(
   () =>
@@ -4459,6 +4203,7 @@ const selectedScriptsForGeneration = computed(() => {
   return indexes.map((index) => scriptOptions.value[index]).filter(Boolean)
 })
 
+const subtitleScript = computed(() => selectedScriptsForGeneration.value[0]?.scriptText || '')
 const plannedGenerationCount = computed(() =>
   selectedScriptsForGeneration.value.length * Number(videosPerScript.value || 1)
 )
@@ -4596,6 +4341,9 @@ function getSubtitlePayload() {
   return {
     subtitleEnabled: isVoiceoverEnabled.value && createForm.subtitleEnabled,
     subtitleStyle: createForm.subtitleStyle,
+    subtitleMode: createForm.subtitleMode,
+    subtitleEffect: createForm.subtitleEffect,
+    subtitlePool: createForm.subtitleMode === 'random' ? [...createForm.subtitlePool] : undefined,
     subtitlePositionMode: createForm.subtitlePositionMode,
     subtitleKeywordEnabled: createForm.subtitleKeywordEnabled,
     subtitleKeywords: createForm.subtitleKeywords,
@@ -5823,10 +5571,6 @@ onMounted(() => {
   refreshAudioManagers().catch(() => undefined)
 })
 onUnmounted(() => {
-  ++subtitlePreviewRevision
-  cancelAnimationFrame(subtitlePreviewFrame)
-  subtitlePreviewObserver?.disconnect()
-  document.fonts.removeEventListener('loadingdone', scheduleSubtitlePreviewLayout)
   stopVoicePreview()
   stopBgmPreview()
   clearTaskTimer('analysis')
@@ -7817,484 +7561,6 @@ onUnmounted(() => {
   padding-right: 10px;
 }
 
-.subtitle-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.subtitle-switch-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  padding-top: 26px;
-}
-
-.subtitle-keywords {
-  margin-top: 10px;
-}
-
-.subtitle-style-preview {
-  display: grid;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.subtitle-preview-screen {
-  container-type: inline-size;
-  position: relative;
-  min-height: 158px;
-  aspect-ratio: 2 / 1;
-  padding: 0;
-  overflow: hidden;
-  background: #111827;
-  border: 1px solid #dce5f4;
-  border-radius: 8px;
-}
-
-.subtitle-preview-screen::before {
-  position: absolute;
-  inset: 12px 18%;
-  content: '';
-  border: 1px dashed rgba(255, 255, 255, 0.18);
-  border-radius: 8px;
-}
-
-.subtitle-preview-caption {
-  box-sizing: border-box;
-  width: max-content;
-  position: absolute;
-  left: 50%;
-  z-index: 2;
-  min-height: 28px;
-  padding: 0 2px;
-  font-size: var(--subtitle-preview-font-size);
-  font-family: 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--subtitle-plain, #fff);
-  text-align: center;
-  text-shadow:
-    0 1px 0 #000,
-    1px 0 0 #000,
-    0 -1px 0 #000,
-    -1px 0 0 #000;
-  white-space: pre;
-  transform: translateX(-50%);
-}
-
-.subtitle-preview-caption strong {
-  color: #ffd84d;
-}
-
-/* Preview words advance independently; keywords retain priority over the animated active color. */
-.subtitle-preview-line {
-  display: block;
-  white-space: pre;
-}
-
-.subtitle-style-preview.has-karaoke-preview .subtitle-preview-line > span {
-  animation: subtitle-word-highlight 5s linear infinite;
-  animation-delay: var(--word-delay);
-}
-
-.subtitle-preview-line > .is-keyword {
-  color: var(--subtitle-keyword, #ffd84d);
-  animation: none !important;
-}
-
-@keyframes subtitle-word-highlight {
-  0%,
-  4% {
-    color: inherit;
-  }
-  12%,
-  80% {
-    color: var(--subtitle-active, #35f27a);
-  }
-  90%,
-  100% {
-    color: inherit;
-  }
-}
-
-.subtitle-style-preview.is-brand_minimal .subtitle-preview-caption,
-.subtitle-style-preview.is-yellow_story .subtitle-preview-caption {
-  font-family: 'Noto Serif CJK SC', 'Noto Serif SC', serif;
-}
-
-.subtitle-style-preview.is-brand_minimal .subtitle-preview-caption {
-  font-weight: 400;
-}
-
-.subtitle-style-preview.is-promo_bold {
-  --subtitle-active: #ff3b30;
-  --subtitle-keyword: #fff;
-}
-.subtitle-style-preview.is-tiktok_large {
-  --subtitle-active: #00f2ff;
-  --subtitle-keyword: #ff3b8d;
-}
-.subtitle-style-preview.is-clean_product {
-  --subtitle-keyword: #1677ff;
-}
-.subtitle-style-preview.is-neon_pop {
-  --subtitle-active: #35f27a;
-  --subtitle-keyword: #ff6bc8;
-}
-.subtitle-style-preview.is-yellow_story {
-  --subtitle-active: #fff;
-  --subtitle-keyword: #ff3d00;
-}
-.subtitle-style-preview.is-price_flash {
-  --subtitle-active: #fff;
-  --subtitle-keyword: #ff6600;
-}
-.subtitle-style-preview.is-step_card {
-  --subtitle-keyword: #0ea5e9;
-}
-.subtitle-style-preview.is-brand_minimal {
-  --subtitle-active: #2563eb;
-  --subtitle-keyword: #2563eb;
-}
-.subtitle-style-preview.is-comment_bubble {
-  --subtitle-active: #1677ff;
-  --subtitle-keyword: #1677ff;
-}
-
-.subtitle-style-preview small {
-  font-size: 12px;
-  line-height: 1.45;
-  color: #667085;
-}
-
-.subtitle-style-preview.is-classic_white .subtitle-preview-caption strong {
-  color: #fff;
-}
-
-.subtitle-style-preview.is-yellow_keyword .subtitle-preview-caption {
-  text-shadow:
-    0 2px 0 #111,
-    2px 0 0 #111,
-    0 -2px 0 #111,
-    -2px 0 0 #111;
-}
-
-.subtitle-style-preview.is-tiktok_large .subtitle-preview-caption {
-  text-shadow:
-    0 3px 0 #080a12,
-    3px 0 0 #080a12,
-    0 -3px 0 #080a12,
-    -3px 0 0 #080a12,
-    2px 2px 0 #00f2ff;
-  text-transform: uppercase;
-}
-
-.subtitle-style-preview.is-tiktok_large .subtitle-preview-caption strong {
-  color: #ff3b8d;
-}
-
-.subtitle-style-preview.is-promo_bold .subtitle-preview-caption {
-  padding: 7px 12px;
-  color: #fff200;
-  text-shadow: none;
-  background: #e02020;
-  border: 2px solid #2b0505;
-  border-radius: 6px;
-}
-
-.subtitle-style-preview.is-promo_bold .subtitle-preview-caption strong {
-  color: #fff;
-}
-
-.subtitle-style-preview.is-clean_product .subtitle-preview-screen,
-.subtitle-style-preview.is-step_card .subtitle-preview-screen {
-  background: #eef4fb;
-}
-
-.subtitle-style-preview.is-clean_product .subtitle-preview-caption,
-.subtitle-style-preview.is-step_card .subtitle-preview-caption {
-  padding: 8px 12px;
-  color: #131f2a;
-  text-shadow: none;
-  background: #f8fbff;
-  border: 1px solid #d5e4f0;
-  border-radius: 6px;
-}
-
-.subtitle-style-preview.is-clean_product .subtitle-preview-caption strong {
-  color: #1677ff;
-}
-
-.subtitle-style-preview.is-neon_pop .subtitle-preview-caption {
-  color: #00f2ff;
-  text-shadow:
-    0 2px 0 #080a12,
-    2px 0 0 #080a12,
-    0 -2px 0 #080a12,
-    -2px 0 0 #080a12,
-    0 0 8px #00f2ff;
-}
-
-.subtitle-style-preview.is-neon_pop .subtitle-preview-caption strong {
-  color: #ff6bc8;
-}
-
-.subtitle-style-preview.is-yellow_story .subtitle-preview-caption {
-  font-style: italic;
-  color: #ffe837;
-  text-shadow:
-    0 2px 0 #151515,
-    2px 0 0 #151515,
-    0 -2px 0 #151515,
-    -2px 0 0 #151515;
-}
-
-.subtitle-style-preview.is-yellow_story .subtitle-preview-caption strong {
-  color: #ff3d00;
-}
-
-.subtitle-style-preview.is-price_flash .subtitle-preview-caption {
-  padding: 7px 12px;
-  color: #ff0;
-  text-shadow: none;
-  background: #111;
-  border: 2px solid #000;
-  border-radius: 6px;
-}
-
-.subtitle-style-preview.is-price_flash .subtitle-preview-caption strong {
-  color: #f60;
-}
-
-.subtitle-style-preview.is-step_card .subtitle-preview-caption {
-  border-left: 4px solid #0ea5e9;
-}
-
-.subtitle-style-preview.is-step_card .subtitle-preview-caption strong {
-  color: #0ea5e9;
-}
-
-.subtitle-style-preview.is-brand_minimal .subtitle-preview-screen {
-  background: #edf2f7;
-}
-
-.subtitle-style-preview.is-brand_minimal .subtitle-preview-caption {
-  padding: 7px 14px;
-  color: #374151;
-  text-shadow: none;
-  background: #fff;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  box-shadow: 0 6px 18px rgba(31, 41, 55, 0.12);
-}
-
-.subtitle-style-preview.is-brand_minimal .subtitle-preview-caption strong {
-  color: #2563eb;
-}
-
-.subtitle-style-preview.is-comment_bubble .subtitle-preview-screen {
-  background: #15202b;
-}
-
-.subtitle-style-preview.is-comment_bubble .subtitle-preview-caption {
-  padding: 8px 13px;
-  color: #101a22;
-  text-shadow: none;
-  background: #fff;
-  border: 2px solid #d6e1ea;
-  border-radius: 8px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
-}
-
-.subtitle-style-preview.is-comment_bubble .subtitle-preview-caption::before {
-  position: absolute;
-  bottom: -8px;
-  left: 22px;
-  width: 14px;
-  height: 14px;
-  content: '';
-  background: #fff;
-  border-right: 2px solid #d6e1ea;
-  border-bottom: 2px solid #d6e1ea;
-  transform: rotate(45deg);
-}
-
-.subtitle-style-preview.is-comment_bubble .subtitle-preview-caption strong {
-  color: #1677ff;
-}
-
-.subtitle-position-guide span {
-  position: absolute;
-  z-index: 1;
-  width: 48px;
-  height: 4px;
-  pointer-events: none;
-  content: '';
-  background: rgba(53, 242, 122, 0.74);
-  border-radius: 8px;
-  opacity: 0;
-  transform: translateX(-50%);
-}
-
-.subtitle-position-guide .guide-top {
-  top: 19%;
-  left: 50%;
-}
-
-.subtitle-position-guide .guide-upper {
-  top: 31%;
-  left: 50%;
-}
-
-.subtitle-position-guide .guide-middle {
-  top: 64%;
-  left: 50%;
-}
-
-.subtitle-position-guide .guide-bottom {
-  bottom: 16px;
-  left: 50%;
-}
-
-.subtitle-position-guide .guide-left-lower {
-  top: 62%;
-  left: 34%;
-  width: 42px;
-}
-
-.subtitle-style-preview.is-position-smart_safe .subtitle-preview-caption,
-.subtitle-style-preview.is-position-fixed_bottom .subtitle-preview-caption {
-  bottom: 16px;
-}
-
-.subtitle-style-preview.is-position-fixed_middle .subtitle-preview-caption {
-  top: 64%;
-  bottom: auto;
-  transform: translate(-50%, -50%);
-}
-
-.subtitle-style-preview.is-position-smart_safe .guide-bottom,
-.subtitle-style-preview.is-position-smart_safe .guide-middle,
-.subtitle-style-preview.is-position-smart_safe .guide-left-lower {
-  opacity: 0.48;
-}
-
-.subtitle-style-preview.is-position-fixed_bottom .guide-bottom {
-  opacity: 0.58;
-}
-
-.subtitle-style-preview.is-position-fixed_middle .guide-middle {
-  opacity: 0.58;
-}
-
-.subtitle-style-preview.is-position-alternate .subtitle-preview-caption {
-  animation: subtitle-preview-alternate 4s steps(1, end) infinite;
-}
-
-.subtitle-style-preview.is-position-alternate .guide-top,
-.subtitle-style-preview.is-position-alternate .guide-bottom {
-  opacity: 0.58;
-}
-
-.subtitle-style-preview.is-position-sentence_rotate .subtitle-preview-caption {
-  animation: subtitle-preview-rotate 8s steps(1, end) infinite;
-}
-
-.subtitle-style-preview.is-position-sentence_rotate .guide-top,
-.subtitle-style-preview.is-position-sentence_rotate .guide-upper,
-.subtitle-style-preview.is-position-sentence_rotate .guide-middle,
-.subtitle-style-preview.is-position-sentence_rotate .guide-bottom {
-  opacity: 0.48;
-}
-
-.subtitle-style-preview.is-position-random_safe .subtitle-preview-caption {
-  animation: subtitle-preview-random 7s steps(1, end) infinite;
-}
-
-.subtitle-style-preview.is-position-random_safe .guide-top,
-.subtitle-style-preview.is-position-random_safe .guide-upper,
-.subtitle-style-preview.is-position-random_safe .guide-middle,
-.subtitle-style-preview.is-position-random_safe .guide-bottom {
-  opacity: 0.38;
-}
-
-@keyframes subtitle-preview-alternate {
-  0%,
-  49.9% {
-    top: auto;
-    bottom: 16px;
-    transform: translateX(-50%);
-  }
-
-  50%,
-  100% {
-    top: 19%;
-    bottom: auto;
-    transform: translateX(-50%);
-  }
-}
-
-@keyframes subtitle-preview-rotate {
-  0%,
-  24.9% {
-    top: 19%;
-    bottom: auto;
-    transform: translateX(-50%);
-  }
-
-  25%,
-  49.9% {
-    top: 31%;
-    bottom: auto;
-    transform: translateX(-50%);
-  }
-
-  50%,
-  74.9% {
-    top: 64%;
-    bottom: auto;
-    transform: translate(-50%, -50%);
-  }
-
-  75%,
-  100% {
-    top: auto;
-    bottom: 16px;
-    transform: translateX(-50%);
-  }
-}
-
-@keyframes subtitle-preview-random {
-  0%,
-  27.9% {
-    top: 31%;
-    bottom: auto;
-    transform: translateX(-50%);
-  }
-
-  28%,
-  56.9% {
-    top: auto;
-    bottom: 16px;
-    transform: translateX(-50%);
-  }
-
-  57%,
-  82.9% {
-    top: 19%;
-    bottom: auto;
-    transform: translateX(-50%);
-  }
-
-  83%,
-  100% {
-    top: 64%;
-    bottom: auto;
-    transform: translate(-50%, -50%);
-  }
-}
 
 .library-select :deep(.el-select__wrapper),
 .opening-clip-select :deep(.el-select__wrapper),
