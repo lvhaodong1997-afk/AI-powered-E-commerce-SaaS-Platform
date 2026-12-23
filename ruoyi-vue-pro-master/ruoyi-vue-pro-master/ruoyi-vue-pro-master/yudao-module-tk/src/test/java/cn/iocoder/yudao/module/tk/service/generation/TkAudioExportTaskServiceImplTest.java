@@ -12,7 +12,6 @@ import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkVoiceSynthesisRe
 import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkVoiceTtsClient;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
-import cn.iocoder.yudao.module.tk.service.voice.TkMiniMaxVoiceDictionaryService;
 import cn.iocoder.yudao.module.tk.service.voice.TkVoiceProfileService;
 import cn.iocoder.yudao.module.tk.enums.TkUserLevelEnum;
 import org.junit.jupiter.api.Test;
@@ -36,7 +35,7 @@ import static org.mockito.Mockito.when;
 class TkAudioExportTaskServiceImplTest {
 
     @Test
-    void exportMiniMaxResolvesCanonicalVoiceStoresMp3AndSettlesOneCredit() {
+    void legacyExportUsesQwenStoresMp3AndSettlesOneCredit() {
         TkAudioExportTaskMapper mapper = mock(TkAudioExportTaskMapper.class);
         doAnswer(invocation -> {
             TkAudioExportTaskDO task = invocation.getArgument(0);
@@ -49,19 +48,15 @@ class TkAudioExportTaskServiceImplTest {
         when(fileApi.createFile(any(byte[].class), any(), any(), any()))
                 .thenReturn("https://cdn.example/audio.mp3");
         TkVoiceProfileService voiceProfileService = mock(TkVoiceProfileService.class);
-        TkMiniMaxVoiceDictionaryService miniMaxVoiceDictionaryService = mock(TkMiniMaxVoiceDictionaryService.class);
-        when(miniMaxVoiceDictionaryService.resolveVoiceCode(null, "friendly-alias"))
-                .thenReturn("canonical-voice-id");
 
         TkAudioExportTaskServiceImpl service = new TkAudioExportTaskServiceImpl();
         ReflectionTestUtils.setField(service, "audioExportTaskMapper", mapper);
         ReflectionTestUtils.setField(service, "creditService", creditService);
         ReflectionTestUtils.setField(service, "fileApi", fileApi);
         ReflectionTestUtils.setField(service, "voiceProfileService", voiceProfileService);
-        ReflectionTestUtils.setField(service, "miniMaxVoiceDictionaryService", miniMaxVoiceDictionaryService);
         ReflectionTestUtils.setField(service, "dataScopeService", tenantScope());
         ReflectionTestUtils.setField(service, "voiceProviderRouter", new TkVoiceProviderRouter(
-                Collections.singletonList(new FakeTtsClient(TkTtsProviderEnum.MINIMAX))));
+                Collections.singletonList(new FakeTtsClient(TkTtsProviderEnum.QWEN))));
 
         TkAudioExportTaskRespVO result = service.export(new TkAudioExportTaskCreateReqVO()
                 .setRequestId("request-1")
@@ -74,7 +69,6 @@ class TkAudioExportTaskServiceImplTest {
         assertEquals("SUCCESS", result.getStatus());
         assertEquals("https://cdn.example/audio.mp3", result.getAudioUrl());
         verify(creditService).settleByLogId(9L);
-        verify(miniMaxVoiceDictionaryService).resolveVoiceCode(null, "friendly-alias");
         ArgumentCaptor<byte[]> audioCaptor = ArgumentCaptor.forClass(byte[].class);
         verify(fileApi).createFile(audioCaptor.capture(), eq("audio-55.mp3"),
                 eq("tk/166/tenant/audio-exports/55"), eq("audio/mpeg"));
@@ -82,7 +76,8 @@ class TkAudioExportTaskServiceImplTest {
         ArgumentCaptor<TkAudioExportTaskDO> taskCaptor = ArgumentCaptor.forClass(TkAudioExportTaskDO.class);
         verify(mapper).updateById(taskCaptor.capture());
         assertEquals("SUCCESS", taskCaptor.getValue().getStatus());
-        assertEquals("canonical-voice-id", taskCaptor.getValue().getVoiceCode());
+        assertEquals("qwen_Cherry", taskCaptor.getValue().getVoiceCode());
+        assertEquals("QWEN", taskCaptor.getValue().getTtsProvider());
     }
 
     @Test
@@ -135,7 +130,6 @@ class TkAudioExportTaskServiceImplTest {
         TkCreditService creditService = mock(TkCreditService.class);
         FileApi fileApi = mock(FileApi.class);
         TkVoiceProfileService voiceProfileService = mock(TkVoiceProfileService.class);
-        TkMiniMaxVoiceDictionaryService miniMaxVoiceDictionaryService = mock(TkMiniMaxVoiceDictionaryService.class);
         TkVoiceProviderRouter voiceProviderRouter = mock(TkVoiceProviderRouter.class);
 
         TkAudioExportTaskServiceImpl service = new TkAudioExportTaskServiceImpl();
@@ -143,7 +137,6 @@ class TkAudioExportTaskServiceImplTest {
         ReflectionTestUtils.setField(service, "creditService", creditService);
         ReflectionTestUtils.setField(service, "fileApi", fileApi);
         ReflectionTestUtils.setField(service, "voiceProfileService", voiceProfileService);
-        ReflectionTestUtils.setField(service, "miniMaxVoiceDictionaryService", miniMaxVoiceDictionaryService);
         ReflectionTestUtils.setField(service, "dataScopeService", tenantScope());
         ReflectionTestUtils.setField(service, "voiceProviderRouter", voiceProviderRouter);
 
@@ -156,8 +149,7 @@ class TkAudioExportTaskServiceImplTest {
         assertEquals(77L, result.getId());
         assertEquals("SUCCESS", result.getStatus());
         assertEquals("https://cdn.example/existing.mp3", result.getAudioUrl());
-        verifyNoInteractions(creditService, fileApi, voiceProfileService,
-                miniMaxVoiceDictionaryService, voiceProviderRouter);
+        verifyNoInteractions(creditService, fileApi, voiceProfileService, voiceProviderRouter);
         verify(mapper, never()).insert(any(TkAudioExportTaskDO.class));
     }
 

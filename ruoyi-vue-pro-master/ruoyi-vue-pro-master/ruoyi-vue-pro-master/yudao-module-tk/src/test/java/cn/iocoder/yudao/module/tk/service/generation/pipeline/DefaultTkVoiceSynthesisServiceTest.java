@@ -20,9 +20,10 @@ import static org.mockito.Mockito.when;
 class DefaultTkVoiceSynthesisServiceTest {
 
     @Test
-    void miniMaxAndHistoricalTasksStoreMp3ThroughExistingTenantFileApi() {
-        for (String storedProvider : new String[] {"MINIMAX", "DASHSCOPE", null}) {
-            String expectedProvider = storedProvider == null ? "DASHSCOPE" : storedProvider;
+    void qwenAndHistoricalTasksStoreMp3ThroughExistingTenantFileApi() {
+        for (String storedProvider : new String[] {"QWEN", "MINIMAX", "DASHSCOPE", null}) {
+            boolean legacy = "MINIMAX".equals(storedProvider);
+            String expectedProvider = legacy || "QWEN".equals(storedProvider) ? "QWEN" : "DASHSCOPE";
             TkVoiceTtsClient client = mock(TkVoiceTtsClient.class);
             when(client.provider()).thenReturn(expectedProvider);
             when(client.audioFormat()).thenReturn("mp3");
@@ -42,7 +43,7 @@ class DefaultTkVoiceSynthesisServiceTest {
             assertEquals("https://tk.example/stored.mp3", service.synthesize(task, "原样朗读").getAudioUrl());
             ArgumentCaptor<TkVoiceSynthesisRequest> request = ArgumentCaptor.forClass(TkVoiceSynthesisRequest.class);
             verify(client).synthesize(request.capture());
-            assertEquals("actual-voice", request.getValue().getVoiceCode());
+            assertEquals(legacy ? "qwen_Cherry" : "actual-voice", request.getValue().getVoiceCode());
             assertEquals("原样朗读", request.getValue().getText());
             verify(fileApi).createFile(eq(audio), eq("voice-315.mp3"),
                     eq("tk/166/208/generation-tasks/315"), eq("audio/mpeg"));

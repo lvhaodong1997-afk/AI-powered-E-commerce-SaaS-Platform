@@ -24,10 +24,15 @@ const formKeys = [
 ]
 const copyAudio = (form) => Object.fromEntries(formKeys.map((key) => [key, form[key]]))
 export const createAudioSelection = () => ({ selected: undefined, manualDraft: undefined })
+export function supportsQwen(language) {
+  return /^(zh|en|de|it|pt|es|ja|ko|fr|ru)([-_]|$)/i.test(language || 'zh-cn')
+}
+
 export function presetToForm(preset) {
+  const legacy = preset.ttsProvider === 'MINIMAX'
   return {
-    ttsProvider: preset.ttsProvider || 'MINIMAX',
-    voiceCode:
+    ttsProvider: legacy ? 'QWEN' : preset.ttsProvider || 'QWEN',
+    voiceCode: legacy ? 'qwen_Cherry' :
       preset.ttsProvider === 'DASHSCOPE' && preset.voiceProfileId
         ? `custom:${preset.voiceProfileId}`
         : preset.voiceCode || '',

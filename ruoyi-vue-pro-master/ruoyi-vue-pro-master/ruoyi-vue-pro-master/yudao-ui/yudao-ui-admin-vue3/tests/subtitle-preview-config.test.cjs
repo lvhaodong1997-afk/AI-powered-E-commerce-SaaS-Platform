@@ -130,7 +130,7 @@ const path = require('node:path')
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
   }).outputText
   const defaults = {
-    TTS_PROVIDER_MINIMAX: 'minimax', MIMO_VOICE_MODE_PRESET: 'preset', defaultMimoVoiceCode: 'Mia',
+    TTS_PROVIDER_QWEN: 'minimax', MIMO_VOICE_MODE_PRESET: 'preset', defaultMimoVoiceCode: 'Mia',
     defaultTargetLanguage: 'zh', MATERIAL_PURPOSE_ECOMMERCE: 'ecommerce', DEFAULT_PRODUCT_CATEGORY_CODE: 'other',
     CLIP_PLAN_MODE_SEGMENTED: 'segmented', ANALYSIS_PROVIDER_GEMINI: 'gemini', DEFAULT_TARGET_DURATION: 30,
     DEFAULT_OPENING_CLIP_START: 0, DEFAULT_OPENING_CLIP_DURATION: 3

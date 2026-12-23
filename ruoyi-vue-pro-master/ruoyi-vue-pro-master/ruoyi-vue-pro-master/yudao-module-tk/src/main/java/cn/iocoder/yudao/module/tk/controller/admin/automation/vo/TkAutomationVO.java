@@ -17,7 +17,7 @@ public final class TkAutomationVO {
         @NotNull @Positive private Long libraryId;
         @NotBlank @Size(max = 3000) private String scriptText;
         @Size(max = 128) private String title;
-        @NotBlank @Pattern(regexp = "MINIMAX|DASHSCOPE|MIMO") private String ttsProvider;
+        @NotBlank @Pattern(regexp = "QWEN|MINIMAX|DASHSCOPE|MIMO") private String ttsProvider;
         @Positive private Long voiceProfileId;
         private String voiceCode;
         @NotNull @Positive private Long bgmAssetId;

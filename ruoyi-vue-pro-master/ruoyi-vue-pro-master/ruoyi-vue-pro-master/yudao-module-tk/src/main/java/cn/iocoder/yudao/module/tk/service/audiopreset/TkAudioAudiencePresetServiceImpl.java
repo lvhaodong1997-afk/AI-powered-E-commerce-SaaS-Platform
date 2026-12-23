@@ -14,7 +14,7 @@ import cn.iocoder.yudao.module.tk.service.generation.pipeline.TkTtsProviderEnum;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.voice.TkMimoVoiceSelection;
-import cn.iocoder.yudao.module.tk.service.voice.TkMiniMaxVoiceDictionaryService;
+import cn.iocoder.yudao.module.tk.service.voice.TkQwenVoices;
 import cn.iocoder.yudao.module.tk.service.voice.TkVoiceProfileService;
 
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
@@ -35,7 +35,6 @@ public class TkAudioAudiencePresetServiceImpl implements TkAudioAudiencePresetSe
     @Resource private TkAudioAudiencePresetMapper presetMapper;
     @Resource private TkDataScopeService dataScopeService;
     @Resource private TkVoiceProfileService voiceProfileService;
-    @Resource private TkMiniMaxVoiceDictionaryService miniMaxVoiceDictionaryService;
     @Resource private TkBgmAssetService bgmAssetService;
 
     @Override
@@ -207,8 +206,9 @@ public class TkAudioAudiencePresetServiceImpl implements TkAudioAudiencePresetSe
         config.put("voiceId", req.getVoiceId());
         config.put("voiceProfileId", req.getVoiceProfileId());
         String code = req.getVoiceCode();
-        if (TkTtsProviderEnum.MINIMAX.equals(provider)) {
-            code = miniMaxVoiceDictionaryService.resolveVoiceCode(req.getVoiceProfileId(), code);
+        if (TkTtsProviderEnum.QWEN.equals(provider) || TkTtsProviderEnum.MINIMAX.equals(provider)) {
+            code = TkQwenVoices.resolve(TkTtsProviderEnum.MINIMAX.equals(provider) ? provider : req.getTtsProvider(),
+                    req.getVoiceProfileId(), code, null);
         } else if (TkTtsProviderEnum.DASHSCOPE.equals(provider)) {
             code = voiceProfileService.resolveVoiceSelection(req.getVoiceProfileId(), code);
         } else {

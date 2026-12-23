@@ -16,7 +16,7 @@ const section = (start, end) => {
   return source.slice(offset, limit)
 }
 const functions = [
-  section('const getDefaultMiniMaxVoiceCode', 'const ensureDefaultBgmSelection'),
+  section('const getDefaultQwenVoiceCode', 'const loadBgmAssets'),
   section('const selectedVoicePayload', 'const findReadyCustomVoiceByCode'),
   section('async function hydrateReplayFromAnalysis', 'async function hydrateReplayFromGeneration')
     .replace('analysis: TkReferenceAnalysisVO', 'analysis'),
@@ -26,17 +26,17 @@ const functions = [
 const ref = (value) => ({ value })
 const noop = () => {}
 let manualTranslationApi
-function harness(provider = 'MINIMAX') {
+function harness(provider = 'QWEN') {
   let paidPreviews = 0
   const context = vm.createContext({
-    TTS_PROVIDER_MINIMAX: 'MINIMAX', TTS_PROVIDER_DASHSCOPE: 'DASHSCOPE', TTS_PROVIDER_MIMO: 'MIMO',
+    TTS_PROVIDER_QWEN: 'QWEN', TTS_PROVIDER_DASHSCOPE: 'DASHSCOPE', TTS_PROVIDER_MIMO: 'MIMO',
     MIMO_VOICE_MODE_PRESET: 'PRESET', MIMO_VOICE_MODE_DESIGN: 'VOICE_DESIGN', MIMO_VOICE_MODE_CLONE: 'VOICE_CLONE',
     createForm: { ttsProvider: provider, voiceCode: '' },
     ecommerceScriptMode: ref('AI'),
     manualTranslation: manualTranslationApi.createManualTranslationState(),
     setManualTranslationEnabled: manualTranslationApi.setManualTranslationEnabled,
     resolveTargetCountry: manualTranslationApi.resolveTargetCountry,
-    miniMaxVoiceOptions: ref([]), miniMaxVoiceLoading: ref(false), hydratingReplay: ref(false),
+    qwenVoiceOptions: ref([]), qwenVoiceLoading: ref(false), hydratingReplay: ref(false),
     isVoiceoverEnabled: ref(true), voiceConfigReady: ref(true), voiceConfigExpanded: ref(false),
     voicePreviewing: ref(false), voicePreviewUrl: ref(''), voicePreviewAudio: ref(undefined),
     openingVideoFile: ref(undefined), openingUploadRef: ref(undefined), referenceAnalysis: ref(undefined),
@@ -47,12 +47,13 @@ function harness(provider = 'MINIMAX') {
     normalizeMaterialPurpose: (value) => value, normalizeAnalysisProvider: (value) => value,
     nextTick: async () => {}, resetScriptDisplay: noop, stopVoicePreview: noop,
     message: { warning: noop, error: noop, success: noop, info: noop },
-    TkMiniMaxVoiceApi: { getOptions: async () => [] },
+    TkQwenVoiceApi: { getOptions: async () => [] },
+    supportsQwen: () => true,
     TkGenerationApi: { previewVoice: async () => { paidPreviews++; return {} } },
     URL: { createObjectURL: () => 'blob:test' },
     Audio: class { async play() {} }
   })
-  vm.runInContext(functions + '\nObject.assign(globalThis, { loadMiniMaxVoices, hydrateReplayFromAnalysis, selectedVoicePayload, handlePreviewVoice })', context)
+  vm.runInContext(functions + '\nObject.assign(globalThis, { loadQwenVoices, hydrateReplayFromAnalysis, selectedVoicePayload, handlePreviewVoice })', context)
   return { context, paidPreviews: () => paidPreviews }
 }
 
@@ -61,7 +62,7 @@ async function main() {
   const providerOptions = section('const voiceProviderOptions = [', 'const getTtsProviderLabel')
   assert.doesNotMatch(providerOptions, /TTS_PROVIDER_MIMO/, 'New tasks must hide the MiMo provider')
   const chineseCopy = source.slice(source.indexOf("analysisSettingsMoved: '素材库、语言、时长已在分析前设置'"))
-  assert.match(chineseCopy, /ttsProviderMinimax:\s*'音色提供方1'/, 'MiniMax must use the neutral provider label')
+  assert.match(chineseCopy, /ttsProviderQwen:\s*'音色提供方1'/, 'Qwen must use the neutral provider label')
   assert.match(chineseCopy, /ttsProviderDashscope:\s*'音色提供方2'/, 'DashScope must use the neutral provider label')
   assert.doesNotMatch(
     source.slice(source.indexOf('<strong>{{ copy.voiceRequired }}</strong>'), source.indexOf('<strong>{{ copy.voiceRequired }}</strong>') + 500),
@@ -72,31 +73,31 @@ async function main() {
   assert.match(
     selectorSource,
     /height:\s*clamp\(180px,\s*30vh,\s*280px\);/,
-    'MiniMax voice list must use responsive height'
+    'Qwen voice list must use responsive height'
   )
   assert.match(
     selectorSource,
     /grid-template-columns:\s*minmax\(0,\s*1\.4fr\)\s+repeat\(3,\s*minmax\(0,\s*1fr\)\);/,
-    'MiniMax filters must allow columns to shrink without overflow'
+    'Qwen filters must allow columns to shrink without overflow'
   )
   const { context } = harness()
   let resolveOptions
-  context.TkMiniMaxVoiceApi.getOptions = () => new Promise((resolve) => { resolveOptions = resolve })
-  const loading = context.loadMiniMaxVoices()
+  context.TkQwenVoiceApi.getOptions = () => new Promise((resolve) => { resolveOptions = resolve })
+  const loading = context.loadQwenVoices()
   await context.hydrateReplayFromAnalysis({ sourceUrl: 'https://example/video', libraryId: 1 })
-  assert.equal(context.createForm.voiceCode, '', 'Waiting for MiniMax catalog must not select a DashScope voice')
-  const defaultId = 'Chinese (Mandarin)_Gentle_Youth'
+  assert.equal(context.createForm.voiceCode, '', 'Waiting for Qwen catalog must not select a DashScope voice')
+  const defaultId = 'qwen_Cherry'
   resolveOptions([{ voiceId: defaultId, isDefault: true }])
   await loading
   const payload = context.selectedVoicePayload()
-  assert.equal(payload.ttsProvider, 'MINIMAX')
+  assert.equal(payload.ttsProvider, 'QWEN')
   assert.equal(payload.voiceCode, defaultId)
   assert.equal(payload.voiceProfileId, undefined)
 
   const selected = harness().context
-  selected.createForm.voiceCode = 'German_SweetLady'
+  selected.createForm.voiceCode = 'qwen_Ethan'
   await selected.hydrateReplayFromAnalysis({ sourceUrl: 'https://example/video', libraryId: 1 })
-  assert.equal(selected.createForm.voiceCode, 'German_SweetLady', 'Replay must preserve an already selected voice')
+  assert.equal(selected.createForm.voiceCode, 'qwen_Ethan', 'Replay must preserve an already selected voice')
 
   const legacy = harness('DASHSCOPE').context
   await legacy.hydrateReplayFromAnalysis({ sourceUrl: 'https://example/video', libraryId: 1 })
@@ -106,17 +107,17 @@ async function main() {
   assert.equal(customPayload.ttsProvider, 'DASHSCOPE')
   assert.equal(customPayload.voiceProfileId, 7)
   assert.equal(customPayload.voiceCode, undefined, 'Synthetic favorite key must never reach vendor TTS')
-  selected.TkMiniMaxVoiceApi.getOptions = async () => [{ voiceId: defaultId, isDefault: true }]
-  await selected.loadMiniMaxVoices()
-  assert.equal(selected.createForm.voiceCode, 'German_SweetLady', 'Refreshing favorites must preserve current selection')
+  selected.TkQwenVoiceApi.getOptions = async () => [{ voiceId: defaultId, isDefault: true }]
+  await selected.loadQwenVoices()
+  assert.equal(selected.createForm.voiceCode, 'qwen_Ethan', 'Refreshing favorites must preserve current selection')
   const mini = harness()
   mini.context.createForm.voiceCode = defaultId
   await mini.context.handlePreviewVoice()
-  assert.equal(mini.paidPreviews(), 0, 'MiniMax previews must never reach the paid generation API')
+  assert.equal(mini.paidPreviews(), 0, 'Qwen previews must never reach the paid generation API')
   const old = harness('DASHSCOPE')
   old.context.createForm.voiceCode = 'cosyvoice-old-default'
   await old.context.handlePreviewVoice()
   assert.equal(old.paidPreviews(), 1, 'Existing DashScope preview remains available')
-  console.log('MiniMax replay, payload and preview behavior tests passed')
+  console.log('Qwen replay, payload and preview behavior tests passed')
 }
 main().catch((error) => { console.error(error); process.exitCode = 1 })

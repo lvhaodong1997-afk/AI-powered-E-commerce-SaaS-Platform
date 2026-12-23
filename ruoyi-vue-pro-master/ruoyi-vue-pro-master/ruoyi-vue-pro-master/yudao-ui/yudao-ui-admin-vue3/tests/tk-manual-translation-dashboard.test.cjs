@@ -13,6 +13,7 @@ const noop = () => {}
 
 async function harness(flow = 'ECOMMERCE') {
   const translation = await import('../src/views/tk/dashboard/manualTranslation.mjs')
+  const audio = await import('../src/views/tk/dashboard/audioSettings.mjs')
   const { restoreSubtitleReplay } = await import('../src/views/tk/dashboard/subtitlePreview.mjs')
   const state = translation.createManualTranslationState()
   translation.updateManualTranslationContext(state, { flow, sourceText: '原始文案', targetLanguage: 'en' })
@@ -26,7 +27,8 @@ async function harness(flow = 'ECOMMERCE') {
     bgmEnabled: false, bgmVolume: 0.1
   }
   const ctx = vm.createContext({
-    ...translation, restoreSubtitleReplay, ref, computed, console,
+    ...translation, ...audio, restoreSubtitleReplay, ref, computed, console,
+    audioSelection: audio.createAudioSelection(), applyingAudioSettings: ref(false),
     manualTranslation: state, createForm,
     manualTranslationFlow: ref(flow),
     isLeadGenerationManualMode: ref(flow === 'LEAD_GENERATION'),
@@ -36,8 +38,8 @@ async function harness(flow = 'ECOMMERCE') {
     manualLeadScriptText: ref(''), ecommerceScriptMode: ref('AI'),
     hydratingReplay: ref(false), activeStep: ref(0), openingUploadRef: ref(undefined),
     MATERIAL_PURPOSE_LEAD_GENERATION: 'LEAD_GENERATION', MATERIAL_PURPOSE_ECOMMERCE: 'ECOMMERCE',
-    ANALYSIS_PROVIDER_GEMINI: 'GEMINI', TTS_PROVIDER_MINIMAX: 'MINIMAX', defaultVoiceCode: 'voice', defaultTargetLanguage: 'zh-cn',
-    getDefaultMiniMaxVoiceCode: () => 'voice', normalizeAnalysisProvider: () => 'GEMINI', analysisResultExpanded: ref(false),
+    ANALYSIS_PROVIDER_GEMINI: 'GEMINI', TTS_PROVIDER_QWEN: 'QWEN', defaultVoiceCode: 'voice', defaultTargetLanguage: 'zh-cn',
+    getDefaultQwenVoiceCode: () => 'voice', normalizeAnalysisProvider: () => 'GEMINI', analysisResultExpanded: ref(false),
     DEFAULT_TARGET_DURATION: 30, DEFAULT_OPENING_CLIP_START: 0, DEFAULT_OPENING_CLIP_DURATION: 3,
     normalizeMaterialPurpose: (value) => value,
     normalizeProductCategoryCode: (value) => value || 'DEFAULT',
@@ -49,7 +51,7 @@ async function harness(flow = 'ECOMMERCE') {
     resetScriptDisplay: noop, findScriptIndexById: () => 0,
     TkReferenceApi: { getLatest: async (request) => { referenceRequests.push(request); return { id: 99 } } },
     selectedLibrary: ref({ companyId: 2, name: 'Library' }), referenceAnalysis: ref(undefined),
-    selectedVoicePayload: () => ({ ttsProvider: 'MINIMAX', voiceCode: 'voice' }),
+    selectedVoicePayload: () => ({ ttsProvider: 'QWEN', voiceCode: 'voice' }),
     isVoiceoverEnabled: ref(true), voiceConfigReady: ref(true),
     openingUpload: { status: 'idle' }, openingVideoFile: ref(undefined),
     supportsClipPlanMode: ref(true), getTargetDuration: () => 30, getSubtitlePayload: () => ({ subtitleEnabled: true }),
@@ -67,6 +69,7 @@ async function harness(flow = 'ECOMMERCE') {
     }
   })
   const code = [
+    section('const applyAudioChange =', 'const warnLegacyVoice ='),
     section('const manualCopy = computed', 'const handleTranslateManualScript'),
     section('const resolvePromptTextForGeneration', 'const buildPrecheckFailureState'),
     section('const precheckGeneration = async', 'const goFixPrecheckMaterials'),

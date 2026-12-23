@@ -38,7 +38,9 @@ public class TkVoiceFavoriteService {
             miniMaxService.addFavorite(code);
             return;
         }
-        if (code.startsWith("custom:")) {
+        if ("QWEN".equals(normalized)) {
+            code = TkQwenVoices.resolve(normalized, null, code, null);
+        } else if (code.startsWith("custom:")) {
             validateCustomVoice(code, tenantId);
         } else {
             // Existing preset validation is local and does not generate speech or call the provider.
@@ -84,7 +86,7 @@ public class TkVoiceFavoriteService {
 
     private String normalizeProvider(String provider) {
         String normalized = StrUtil.blankToDefault(provider, "").trim().toUpperCase(Locale.ROOT);
-        if (!"MINIMAX".equals(normalized) && !"DASHSCOPE".equals(normalized)) {
+        if (!StrUtil.equalsAny(normalized, "MINIMAX", "DASHSCOPE", "QWEN")) {
             throw invalid("不支持的音色提供方");
         }
         return normalized;

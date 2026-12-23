@@ -10,12 +10,12 @@
         >{{ tt('voice.myFavorites') }} ({{ favoriteCount }})</el-radio-button
       >
     </el-radio-group>
-    <div class="minimax-voice-filters">
+    <div class="minimax-voice-filters" :class="{ 'qwen-filters': provider === 'QWEN' }">
       <el-input v-model="filter.name" clearable :placeholder="tt('voice.searchPlaceholder')" />
-      <el-select v-model="filter.language" clearable :placeholder="tt('voice.language')">
+      <el-select v-if="provider !== 'QWEN'" v-model="filter.language" clearable :placeholder="tt('voice.language')">
         <el-option v-for="item in languageOptions" :key="item" :label="item" :value="item" />
       </el-select>
-      <el-select v-model="filter.country" clearable :placeholder="tt('voice.country')">
+      <el-select v-if="provider !== 'QWEN'" v-model="filter.country" clearable :placeholder="tt('voice.country')">
         <el-option v-for="item in countryOptions" :key="item" :label="item" :value="item" />
       </el-select>
       <el-select v-model="filter.gender" clearable :placeholder="tt('voice.gender')">
@@ -301,6 +301,10 @@ onBeforeUnmount(stopPreview)
   width: 28px;
   height: 28px;
   margin-left: 4px;
+}
+
+.qwen-filters {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
 }
 
 @media (width <= 720px) {

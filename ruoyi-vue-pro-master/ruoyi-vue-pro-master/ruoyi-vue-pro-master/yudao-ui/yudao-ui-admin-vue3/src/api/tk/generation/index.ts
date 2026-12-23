@@ -342,7 +342,7 @@ export const TkGenerationApi = {
     return response.data
   },
   createAudioExport: async (data: TkAudioExportTaskCreateVO): Promise<TkAudioExportTaskVO> => {
-    return await request.post({ url: '/tk/generation/audio-export', data })
+    return await request.post({ url: '/tk/generation/audio-export', data, timeout: 210 * 1000 })
   },
   previewVoice: async (
     data: Pick<

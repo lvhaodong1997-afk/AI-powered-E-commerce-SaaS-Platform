@@ -7,9 +7,7 @@ import cn.iocoder.yudao.module.tk.dal.dataobject.TkGenerationTaskDO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkBgmAssetDO;
 import cn.iocoder.yudao.module.tk.service.bgm.TkBgmAssetService;
 import cn.iocoder.yudao.module.tk.service.voice.TkVoiceProfileService;
-import cn.iocoder.yudao.module.tk.service.voice.TkMiniMaxVoiceDictionaryService;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkVoiceProfileDO;
-import cn.iocoder.yudao.module.tk.controller.admin.voice.vo.TkMiniMaxVoiceOptionRespVO;
 import cn.iocoder.yudao.module.tk.service.generation.TkGenerationTaskService;
 import cn.iocoder.yudao.module.tk.service.upload.TkGenerationOutputStorageService;
 import org.junit.jupiter.api.Test;
@@ -25,7 +23,6 @@ class TkAutomationServiceTest {
     @Mock TkGenerationOutputStorageService outputStorageService;
     @Mock TkBgmAssetService bgmAssetService;
     @Mock TkVoiceProfileService voiceProfileService;
-    @Mock TkMiniMaxVoiceDictionaryService miniMaxVoiceDictionaryService;
     @InjectMocks TkAutomationService service;
 
     @Test void createPreservesBodyAndEnablesExplicitAudioAndSubtitleSettings() {
@@ -120,15 +117,11 @@ class TkAutomationServiceTest {
         when(voiceProfileService.getVoiceList()).thenReturn(java.util.Arrays.asList(
                 TkVoiceProfileDO.builder().id(1L).provider("MIMO").name("可用复刻").status("READY").enabled(true).build(),
                 TkVoiceProfileDO.builder().id(2L).status("READY").enabled(false).build()));
-        TkMiniMaxVoiceOptionRespVO available = new TkMiniMaxVoiceOptionRespVO();
-        available.setLabel("温柔学姐"); available.setValue("voice-1");
-        TkMiniMaxVoiceOptionRespVO disabled = new TkMiniMaxVoiceOptionRespVO();
-        disabled.setUnavailable(true);
-        when(miniMaxVoiceDictionaryService.getOptions()).thenReturn(java.util.Arrays.asList(available, disabled));
         java.util.List<TkAutomationVO.VoiceResp> voices = service.voices();
-        assertEquals(2, voices.size());
+        assertEquals(49, voices.size());
         assertEquals(1L, voices.get(0).getVoiceProfileId());
-        assertEquals("voice-1", voices.get(1).getVoiceCode());
+        assertEquals("qwen_Cherry", voices.get(1).getVoiceCode());
+        assertTrue(voices.stream().skip(1).allMatch(v -> "QWEN".equals(v.getTtsProvider())));
     }
 
     private void allowBgm(Long id) {

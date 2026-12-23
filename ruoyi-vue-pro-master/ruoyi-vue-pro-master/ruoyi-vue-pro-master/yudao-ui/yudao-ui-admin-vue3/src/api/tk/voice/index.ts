@@ -50,7 +50,12 @@ export const TkMiniMaxVoiceApi = {
   }
 }
 
-export type TkFavoriteVoiceProvider = 'MINIMAX' | 'DASHSCOPE'
+export const TkQwenVoiceApi = {
+  getOptions: (language: string): Promise<TkMiniMaxVoiceOptionVO[]> =>
+    request.get({ url: '/tk/voice/qwen/options', params: { language } })
+}
+
+export type TkFavoriteVoiceProvider = 'QWEN' | 'MINIMAX' | 'DASHSCOPE'
 
 export const TkVoiceFavoriteApi = {
   getFavorites: async (provider: TkFavoriteVoiceProvider): Promise<string[]> => {

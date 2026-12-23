@@ -93,13 +93,15 @@ test('profile and MiMo modes roundtrip through editor without stale fields', () 
   assert.equal(formVoicePayload(dash).voiceProfileId, 44)
 })
 
-test('MiniMax retains dictionary voiceCode rather than unsupported custom profile identifiers', () => {
-  const form = presetToForm({
+test('legacy MiniMax uses Qwen Cherry without forwarding an old profile or changing the preset', () => {
+  const saved = Object.freeze({
     ttsProvider: 'MINIMAX',
     voiceCode: 'English_Graceful_Lady',
     voiceProfileId: 88
   })
-  assert.equal(form.voiceCode, 'English_Graceful_Lady')
-  assert.equal(formVoicePayload(form).voiceCode, 'English_Graceful_Lady')
+  const form = presetToForm(saved)
+  assert.equal(saved.voiceCode, 'English_Graceful_Lady')
+  assert.equal(form.ttsProvider, 'QWEN')
+  assert.equal(formVoicePayload(form).voiceCode, 'qwen_Cherry')
   assert.equal(formVoicePayload(form).voiceProfileId, undefined)
 })

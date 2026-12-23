@@ -42,7 +42,7 @@ import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.upload.TkGenerationOpeningUploadService;
 import cn.iocoder.yudao.module.tk.service.voice.TkMimoVoiceSelection;
 import cn.iocoder.yudao.module.tk.service.voice.TkVoiceProfileService;
-import cn.iocoder.yudao.module.tk.service.voice.TkMiniMaxVoiceDictionaryService;
+import cn.iocoder.yudao.module.tk.service.voice.TkQwenVoices;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.multipart.MultipartFile;
@@ -111,8 +111,6 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
     private TkGenerationPrecheckService precheckService;
     @Resource
     private TkVoiceProfileService voiceProfileService;
-    @Resource
-    private TkMiniMaxVoiceDictionaryService miniMaxVoiceDictionaryService;
     @Resource
     private TkBgmAssetService bgmAssetService;
     @Resource
@@ -414,9 +412,9 @@ public class TkGenerationTaskServiceImpl implements TkGenerationTaskService {
                 if (TkTtsProviderEnum.DASHSCOPE.equals(ttsProvider)) {
                     audio.voiceCode = voiceProfileService.resolveVoiceSelection(
                             createReqVO.getVoiceProfileId(), createReqVO.getVoiceCode());
-                } else if (TkTtsProviderEnum.MINIMAX.equals(ttsProvider)) {
-                    audio.voiceCode = miniMaxVoiceDictionaryService.resolveVoiceCode(
-                            createReqVO.getVoiceProfileId(), createReqVO.getVoiceCode());
+                } else if (TkTtsProviderEnum.QWEN.equals(ttsProvider)) {
+                    audio.voiceCode = TkQwenVoices.resolve(createReqVO.getTtsProvider(),
+                            createReqVO.getVoiceProfileId(), createReqVO.getVoiceCode(), targetLanguage);
                 } else if (TkTtsProviderEnum.MIMO.equals(ttsProvider)) {
                     audio.mimoVoice = resolveMimoVoiceSelection(createReqVO);
                 }

@@ -6,7 +6,9 @@
 
 每次部署前必须先同步远端 `main`，保留本地其它改动，完成开发和验证后提交并推送到远端 `main`。正式打包前再次拉取并核对 `origin/main`，从该提交的干净源码构建发布包，记录提交号和制品 SHA-256。不得用未提交文件或落后的本地分支代替远端最新版本；远端发生并行更新时，先合并、验证并重新构建，不强推覆盖。
 
-MiniMax 百度 BCE 配音的进程配置、增量迁移及验收要求见 [MINIMAX_BCE.md](MINIMAX_BCE.md)。仅操作 TK 自有服务和数据；不能影响服务器其它项目。
+默认配音使用千问 `qwen3-tts-flash`。除 JAR 和 Web 外，同版本 `worker/app/qwen_tts.py` 必须部署到 `current/worker/app/`。在 `current/app/` 中确认 `python3 -I -B -c 'import requests'` 和 `ffmpeg -version` 可用。脚本路径可由 `tk.generation.qwen.worker-script` 覆盖。
+
+生产使用 [qwen-tts.conf](systemd/qwen-tts.conf) 作为 `tk-yudao-prod.service.d/` 的配置。仅在服务器上将授权的 `QWEN_TTS_API_KEY` 值存为 `/etc/tk-yudao/qwen-tts-key`（root:root，目录 0700、文件 0600），不包含变量名或引号。密钥轮换时同步更新并重启 TK；不要引入其他应用的整个环境文件。非 systemd 环境可单独设置 `QWEN_TTS_API_KEY` 和 `QWEN_TTS_ENDPOINT=qianwen-beijing`。历史 MiniMax 请求改用 Cherry，原记录不改写；不支持的语种需改选渠道。
 
 每个发布包必须包含 `tools/reference-video-download/` 和
 `tools/subtitle/asr_faster_whisper.py`。安装前会运行

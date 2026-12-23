@@ -7,19 +7,21 @@ public final class TkTtsProviderEnum {
     public static final String DASHSCOPE = "DASHSCOPE";
     public static final String MIMO = "MIMO";
     public static final String MINIMAX = "MINIMAX";
+    public static final String QWEN = "QWEN";
 
     private TkTtsProviderEnum() {
     }
 
     public static String normalize(String provider) {
-        String value = StrUtil.blankToDefault(provider, DASHSCOPE).trim().toUpperCase();
-        if (!DASHSCOPE.equals(value) && !MIMO.equals(value) && !MINIMAX.equals(value)) {
+        String value = StrUtil.blankToDefault(provider, DASHSCOPE).trim().toUpperCase(java.util.Locale.ROOT);
+        if (!StrUtil.equalsAny(value, DASHSCOPE, MIMO, MINIMAX, QWEN)) {
             throw new IllegalStateException("Unsupported voice provider: " + value);
         }
         return value;
     }
 
     public static String forNewTask(String provider) {
-        return normalize(StrUtil.blankToDefault(provider, MINIMAX));
+        String value = normalize(StrUtil.blankToDefault(provider, QWEN));
+        return MINIMAX.equals(value) ? QWEN : value;
     }
 }

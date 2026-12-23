@@ -17,7 +17,7 @@ import cn.iocoder.yudao.module.tk.service.credit.TkCreditService;
 import cn.iocoder.yudao.module.tk.service.generation.TkGenerationTaskService;
 import cn.iocoder.yudao.module.tk.service.material.TkMaterialLibraryService;
 import cn.iocoder.yudao.module.tk.service.upload.TkGenerationOutputStorageService;
-import cn.iocoder.yudao.module.tk.service.voice.TkMiniMaxVoiceDictionaryService;
+import cn.iocoder.yudao.module.tk.service.voice.TkQwenVoices;
 import cn.iocoder.yudao.module.tk.service.voice.TkVoiceProfileService;
 import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
@@ -32,7 +32,6 @@ public class TkAutomationService {
     @Resource private TkMaterialLibraryService materialLibraryService;
     @Resource private TkBgmAssetService bgmAssetService;
     @Resource private TkVoiceProfileService voiceProfileService;
-    @Resource private TkMiniMaxVoiceDictionaryService miniMaxVoiceDictionaryService;
     @Resource private TkGenerationTaskService generationTaskService;
     @Resource private TkGenerationOutputStorageService outputStorageService;
 
@@ -55,12 +54,12 @@ public class TkAutomationService {
             voice.setLanguage(profile.getLanguage());
             result.add(voice);
         }
-        miniMaxVoiceDictionaryService.getOptions().stream().filter(item -> !Boolean.TRUE.equals(item.getUnavailable()))
+        TkQwenVoices.options("zh-cn", java.util.Collections.emptySet())
                 .forEach(item -> {
                     TkAutomationVO.VoiceResp voice = new TkAutomationVO.VoiceResp();
                     voice.setVoiceCode(item.getValue());
                     voice.setName(item.getLabel());
-                    voice.setTtsProvider("MINIMAX");
+                    voice.setTtsProvider("QWEN");
                     voice.setLanguage(item.getLanguage());
                     result.add(voice);
                 });

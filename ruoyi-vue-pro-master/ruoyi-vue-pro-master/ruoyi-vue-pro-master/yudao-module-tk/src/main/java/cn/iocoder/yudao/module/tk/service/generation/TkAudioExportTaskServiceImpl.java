@@ -17,7 +17,7 @@ import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.voice.TkMimoVoiceSelection;
 import cn.iocoder.yudao.module.tk.service.voice.TkVoiceProfileService;
-import cn.iocoder.yudao.module.tk.service.voice.TkMiniMaxVoiceDictionaryService;
+import cn.iocoder.yudao.module.tk.service.voice.TkQwenVoices;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
@@ -37,8 +37,6 @@ public class TkAudioExportTaskServiceImpl implements TkAudioExportTaskService {
     private FileApi fileApi;
     @Resource
     private TkVoiceProfileService voiceProfileService;
-    @Resource
-    private TkMiniMaxVoiceDictionaryService miniMaxVoiceDictionaryService;
     @Resource
     private TkDataScopeService dataScopeService;
     @Resource
@@ -95,8 +93,9 @@ public class TkAudioExportTaskServiceImpl implements TkAudioExportTaskService {
                 .build();
         if (TkTtsProviderEnum.DASHSCOPE.equals(provider)) {
             task.setVoiceCode(voiceProfileService.resolveVoiceSelection(reqVO.getVoiceProfileId(), reqVO.getVoiceCode()));
-        } else if (TkTtsProviderEnum.MINIMAX.equals(provider)) {
-            task.setVoiceCode(miniMaxVoiceDictionaryService.resolveVoiceCode(reqVO.getVoiceProfileId(), reqVO.getVoiceCode()));
+        } else if (TkTtsProviderEnum.QWEN.equals(provider)) {
+            task.setVoiceCode(TkQwenVoices.resolve(reqVO.getTtsProvider(), reqVO.getVoiceProfileId(),
+                    reqVO.getVoiceCode(), task.getTargetLanguage()));
         } else {
             TkMimoVoiceSelection selection = voiceProfileService.resolveMimoVoiceSelection(reqVO.getVoiceProfileId(),
                     reqVO.getMimoVoiceMode(), reqVO.getMimoVoiceCode(), reqVO.getMimoVoicePrompt(), reqVO.getMimoVoiceSampleUrl());

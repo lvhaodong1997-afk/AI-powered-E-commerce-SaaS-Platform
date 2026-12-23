@@ -768,14 +768,19 @@
                     </el-radio-button>
                   </el-radio-group>
 
+                  <p v-if="createForm.ttsProvider === TTS_PROVIDER_QWEN && !supportsQwen(createForm.targetLanguage)" class="field-hint">
+                    {{ isEn ? 'This language is unavailable. Select DashScope or change the language.' : '音色提供方1暂不支持该语言，请改选音色提供方2或更换语言。' }}
+                  </p>
                   <MiniMaxVoiceSelector
-                    v-if="createForm.ttsProvider === TTS_PROVIDER_MINIMAX"
+                    v-else-if="createForm.ttsProvider === TTS_PROVIDER_QWEN"
+                    :key="createForm.targetLanguage"
+                    :provider="TTS_PROVIDER_QWEN"
                     v-model="createForm.voiceCode"
-                    :options="miniMaxVoiceOptions"
-                    :loading="miniMaxVoiceLoading"
+                    :options="qwenVoiceOptions"
+                    :loading="qwenVoiceLoading"
                     :disabled="audioControlsLocked || !isVoiceoverEnabled"
                     :is-en="isEn"
-                    @favorite-change="updateMiniMaxFavorite"
+                    @favorite-change="updateQwenFavorite"
                   />
 
                   <div v-else-if="createForm.ttsProvider === TTS_PROVIDER_DASHSCOPE" class="dashscope-voice-selector">
@@ -867,7 +872,7 @@
                     <small class="field-hint">{{ copy.mimoHint }}</small>
                   </div>
 
-                  <div v-if="createForm.ttsProvider !== TTS_PROVIDER_MINIMAX" class="voice-preview-row">
+                  <div v-if="createForm.ttsProvider !== TTS_PROVIDER_QWEN" class="voice-preview-row">
                     <el-button
                       class="voice-preview-button"
                       plain
@@ -1461,7 +1466,7 @@
       </aside>
     </div>
     <VoiceProfileDialog v-model="voiceManagerVisible" @changed="loadCustomVoices" />
-    <AudioAudiencePresetDialog :target-language="createForm.targetLanguage" v-model="presetManagerVisible" :is-en="isEn" :presets="audioPresets" :initial-code="presetEditorCode" :bgm-assets="bgmAssets" :mini-max-options="miniMaxVoiceOptions" :dash-scope-options="dashScopeVoiceOptions" :dash-scope-favorites-ready="dashScopeFavoritesReady" :providers="presetProviderOptions" :mimo-saved-options="mimoSavedVoiceOptions" :mimo-preset-options="mimoPresetVoiceOptions" @changed="refreshAudioPresets" @manage-bgm="bgmManagerVisible = true" @manage-voices="voiceManagerVisible = true" @favorite-change="handlePresetFavoriteChange" />
+    <AudioAudiencePresetDialog :target-language="createForm.targetLanguage" v-model="presetManagerVisible" :is-en="isEn" :presets="audioPresets" :initial-code="presetEditorCode" :bgm-assets="bgmAssets" :qwen-options="qwenVoiceOptions" :dash-scope-options="dashScopeVoiceOptions" :dash-scope-favorites-ready="dashScopeFavoritesReady" :providers="presetProviderOptions" :mimo-saved-options="mimoSavedVoiceOptions" :mimo-preset-options="mimoPresetVoiceOptions" @changed="refreshAudioPresets" @manage-bgm="bgmManagerVisible = true" @manage-voices="voiceManagerVisible = true" @favorite-change="handlePresetFavoriteChange" />
     <BgmManagerDialog v-model="bgmManagerVisible" :is-en="isEn" :assets="bgmAssets" :volume="createForm.bgmVolume" @changed="refreshAudioManagers" @deleted="handleBgmDeleted" />
   </div>
 </template>
@@ -1475,7 +1480,7 @@ import { TkBgmAssetApi, type TkBgmAssetVO } from '@/api/tk/bgm'
 import { AudioAudiencePresetApi, type AudioAudiencePresetVO } from '@/api/tk/audio-audience-preset'
 import AudioAudiencePresetDialog from './components/AudioAudiencePresetDialog.vue'
 import BgmManagerDialog from './components/BgmManagerDialog.vue'
-import { audienceCategories, createAudioSelection, selectAudioPreset, clearAudioPreset, invalidateAudioPreset, captureAudioSubmission } from './audioSettings.mjs'
+import { audienceCategories, createAudioSelection, selectAudioPreset, clearAudioPreset, invalidateAudioPreset, captureAudioSubmission, supportsQwen } from './audioSettings.mjs'
 import { TkGenerationApi } from '@/api/tk/generation'
 import type {
   TkAudioExportTaskVO,
@@ -1498,7 +1503,7 @@ import aiEfficiencyImage from '@/assets/imgs/tk-dashboard/ai-efficiency.webp'
 import aiMaterialMatchImage from '@/assets/imgs/tk-dashboard/ai-material-match.webp'
 import aiVoiceoverImage from '@/assets/imgs/tk-dashboard/ai-voiceover.webp'
 import {
-  TkMiniMaxVoiceApi,
+  TkQwenVoiceApi,
   TkVoiceFavoriteApi,
   TkVoiceProfileApi,
   type TkMiniMaxVoiceOptionVO,
@@ -1681,7 +1686,7 @@ const productCategoryItems: Array<{ zh: string; en: string; value: ProductCatego
   { zh: '10 汽车用品', en: '10 Auto Supplies', value: '10' }
 ]
 const defaultTargetLanguage = targetLanguageOptions[0].value
-const TTS_PROVIDER_MINIMAX = 'MINIMAX'
+const TTS_PROVIDER_QWEN = 'QWEN'
 const TTS_PROVIDER_DASHSCOPE = 'DASHSCOPE'
 const TTS_PROVIDER_MIMO = 'MIMO'
 const MIMO_VOICE_MODE_PRESET = 'PRESET'
@@ -1731,11 +1736,11 @@ const mimoPresetVoiceOptions = [
   { label: 'Dean', value: 'Dean' }
 ]
 const voiceProviderOptions = [
-  { label: 'MiniMax', value: TTS_PROVIDER_MINIMAX },
+  { label: 'Qwen', value: TTS_PROVIDER_QWEN },
   { label: 'DashScope', value: TTS_PROVIDER_DASHSCOPE }
 ]
 const getTtsProviderLabel = (provider: string) => {
-  if (provider === TTS_PROVIDER_MINIMAX) return copy.value.ttsProviderMinimax
+  if (provider === TTS_PROVIDER_QWEN) return copy.value.ttsProviderQwen
   if (provider === TTS_PROVIDER_MIMO) return copy.value.ttsProviderMimo
   return copy.value.ttsProviderDashscope
 }
@@ -2000,7 +2005,7 @@ const copy = computed(() =>
         analysisSettingsMoved: 'Material, language, and duration are set before analysis.',
         voiceRequired: 'AI voice',
         ttsProviderLabel: 'Voice provider',
-        ttsProviderMinimax: 'MiniMax',
+        ttsProviderQwen: 'Qwen',
         ttsProviderDashscope: 'DashScope',
         ttsProviderMimo: 'MiMo',
         voicePlaceholder: 'Default: Lisa',
@@ -2141,7 +2146,7 @@ const copy = computed(() =>
           'Paste a real public video link, e.g. https://www.tiktok.com/@username/video/real-video-id',
         selectVoiceWarning: 'Using the default AI voice',
         voicePlayError: 'Failed to play preview audio',
-        minimaxVoiceLoadError: 'Failed to load MiniMax voices',
+        qwenVoiceLoadError: 'Failed to load Qwen voices',
         voiceConfigIncompleteWarning: 'Complete the voice settings first',
         generationMissingWarning: 'Enter a TikTok link and select a material library.',
         leadGenerationMissingWarning: 'Select a lead-gen material library and enter a script.',
@@ -2318,7 +2323,7 @@ const copy = computed(() =>
         analysisSettingsMoved: '素材库、语言、时长已在分析前设置',
         voiceRequired: 'AI配音音色',
         ttsProviderLabel: '音色提供方',
-        ttsProviderMinimax: '音色提供方1',
+        ttsProviderQwen: '音色提供方1',
         ttsProviderDashscope: '音色提供方2',
         ttsProviderMimo: 'MiMo',
         voicePlaceholder: '默认使用丽莎音色',
@@ -2445,7 +2450,7 @@ const copy = computed(() =>
           '请粘贴真实公开视频链接，例如：https://www.tiktok.com/@username/video/真实视频ID',
         selectVoiceWarning: '将使用默认 AI 配音音色',
         voicePlayError: '试听音频播放失败',
-        minimaxVoiceLoadError: 'MiniMax 音色加载失败',
+        qwenVoiceLoadError: 'Qwen 音色加载失败',
         voiceConfigIncompleteWarning: '请先补完整配音配置',
         generationMissingWarning: '请填写 TikTok 链接并选择素材库',
         leadGenerationMissingWarning: '请选择引流素材库并输入引流文案',
@@ -2692,8 +2697,8 @@ const voicePreviewAudio = ref<HTMLAudioElement>()
 const voicePreviewUrl = ref('')
 const voiceManagerVisible = ref(false)
 const customVoiceProfiles = ref<TkVoiceProfileVO[]>([])
-const miniMaxVoiceOptions = ref<TkMiniMaxVoiceOptionVO[]>([])
-const miniMaxVoiceLoading = ref(false)
+const qwenVoiceOptions = ref<TkMiniMaxVoiceOptionVO[]>([])
+const qwenVoiceLoading = ref(false)
 const dashScopeFavoriteKeys = ref<string[]>([])
 const dashScopeFavoritesLoading = ref(false)
 const dashScopeFavoritesReady = ref(false)
@@ -2729,8 +2734,8 @@ const updateDashScopeFavorite = (voiceId: string, favorite: boolean) => {
   dashScopeFavoriteKeys.value = dashScopeFavoriteKeys.value.filter((key) => key !== voiceId)
   if (favorite) dashScopeFavoriteKeys.value.push(voiceId)
 }
-const updateMiniMaxFavorite = (voiceId: string, favorite: boolean) => {
-  miniMaxVoiceOptions.value = miniMaxVoiceOptions.value
+const updateQwenFavorite = (voiceId: string, favorite: boolean) => {
+  qwenVoiceOptions.value = qwenVoiceOptions.value
     .filter((option) => !option.unavailable || option.voiceId !== voiceId || favorite)
     .map((option) => option.voiceId === voiceId ? { ...option, favorite } : option)
 }
@@ -2762,19 +2767,31 @@ const bgmConfigSummary = computed(() => {
 const loadCustomVoices = async () => {
   customVoiceProfiles.value = await TkVoiceProfileApi.getList()
 }
-const getDefaultMiniMaxVoiceCode = () =>
-  (miniMaxVoiceOptions.value.find((item) => item.isDefault && !item.unavailable) || miniMaxVoiceOptions.value.find((item) => !item.unavailable))?.voiceId || ''
-const loadMiniMaxVoices = async () => {
-  miniMaxVoiceLoading.value = true
+const getDefaultQwenVoiceCode = () =>
+  (qwenVoiceOptions.value.find((item) => item.isDefault && !item.unavailable) || qwenVoiceOptions.value.find((item) => !item.unavailable))?.voiceId || ''
+let qwenRequest = 0
+const loadQwenVoices = async () => {
+  const revision = ++qwenRequest
+  const language = createForm.targetLanguage || defaultTargetLanguage
+  if (!supportsQwen(language)) {
+    qwenVoiceOptions.value = []
+    qwenVoiceLoading.value = false
+    return
+  }
+  qwenVoiceLoading.value = true
   try {
-    miniMaxVoiceOptions.value = await TkMiniMaxVoiceApi.getOptions()
-    if (createForm.ttsProvider === TTS_PROVIDER_MINIMAX && !createForm.voiceCode) {
-      createForm.voiceCode = getDefaultMiniMaxVoiceCode()
+    const options = await TkQwenVoiceApi.getOptions(language)
+    if (revision !== qwenRequest) return
+    qwenVoiceOptions.value = options
+    if (createForm.ttsProvider === TTS_PROVIDER_QWEN && !createForm.voiceCode) {
+      createForm.voiceCode = getDefaultQwenVoiceCode()
     }
   } catch {
-    message.error(copy.value.minimaxVoiceLoadError)
+    if (revision !== qwenRequest) return
+    qwenVoiceOptions.value = []
+    message.error(copy.value.qwenVoiceLoadError)
   } finally {
-    miniMaxVoiceLoading.value = false
+    if (revision === qwenRequest) qwenVoiceLoading.value = false
   }
 }
 const loadBgmAssets = async () => {
@@ -2791,9 +2808,9 @@ const selectedVoicePayload = () => {
   if (!isVoiceoverEnabled.value) {
     return { ttsProvider: createForm.ttsProvider }
   }
-  if (createForm.ttsProvider === TTS_PROVIDER_MINIMAX) {
+  if (createForm.ttsProvider === TTS_PROVIDER_QWEN) {
     return {
-      ttsProvider: TTS_PROVIDER_MINIMAX,
+      ttsProvider: TTS_PROVIDER_QWEN,
       voiceCode: createForm.voiceCode,
       voiceProfileId: undefined,
       mimoVoiceMode: undefined,
@@ -2879,15 +2896,17 @@ const ensureHistoricalVoiceOption = (voiceCode?: string, preferredLabel?: string
 }
 
 const restoreVoiceSelection = async (task: TkGenerationTaskVO) => {
-  createForm.ttsProvider = task.ttsProvider || TTS_PROVIDER_DASHSCOPE
+  const legacy = task.ttsProvider === 'MINIMAX'
+  createForm.ttsProvider = legacy ? TTS_PROVIDER_QWEN : task.ttsProvider || TTS_PROVIDER_DASHSCOPE
   createForm.voiceEnabled = task.voiceEnabled !== false
   createForm.mimoVoiceMode = task.mimoVoiceMode || MIMO_VOICE_MODE_PRESET
   createForm.mimoVoiceCode = task.mimoVoiceCode || defaultMimoVoiceCode
   createForm.mimoVoicePrompt = task.mimoVoicePrompt || ''
   createForm.mimoVoiceSampleUrl = task.mimoVoiceSampleUrl || ''
   createForm.mimoVoiceProfileId = undefined
-  if (createForm.ttsProvider === TTS_PROVIDER_MINIMAX) {
-    createForm.voiceCode = task.voiceCode || getDefaultMiniMaxVoiceCode()
+  if (createForm.ttsProvider === TTS_PROVIDER_QWEN) {
+    createForm.voiceCode = legacy ? 'qwen_Cherry' : task.voiceCode || getDefaultQwenVoiceCode()
+    if (legacy && createForm.voiceEnabled) warnLegacyVoice()
     return
   }
   if (createForm.ttsProvider === TTS_PROVIDER_MIMO) {
@@ -3012,7 +3031,7 @@ const createForm = reactive<{
   sourceUrl: '',
   title: '',
   libraryId: undefined,
-  ttsProvider: TTS_PROVIDER_MINIMAX,
+  ttsProvider: TTS_PROVIDER_QWEN,
   voiceCode: '',
   voiceEnabled: true,
   mimoVoiceProfileId: undefined,
@@ -3078,6 +3097,9 @@ const applyAudioChange = async (apply: () => void) => {
   await nextTick()
   applyingAudioSettings.value = false
 }
+const warnLegacyVoice = () => message.warning(isEn.value
+  ? 'The previous voice is unavailable. Cherry is selected; check the voice before submitting.'
+  : '原音色已下线，已选用 Cherry，请确认配音音色。')
 const handleAudienceSelection = async (code?: string) => {
   if (!code) {
     await applyAudioChange(() => clearAudioPreset(audioSelection, createForm))
@@ -3089,6 +3111,7 @@ const handleAudienceSelection = async (code?: string) => {
     presetManagerVisible.value = true
     return
   }
+  if (preset.ttsProvider === 'MINIMAX') warnLegacyVoice()
   await applyAudioChange(() => selectAudioPreset(audioSelection, createForm, preset))
 }
 const refreshAudioPresets = async () => {
@@ -3119,7 +3142,7 @@ const handleBgmDeleted = async (id: number) => {
   })
 }
 const handlePresetFavoriteChange = (provider: string, voiceId: string, favorite: boolean) => {
-  if (provider === TTS_PROVIDER_MINIMAX) updateMiniMaxFavorite(voiceId, favorite)
+  if (provider === TTS_PROVIDER_QWEN) updateQwenFavorite(voiceId, favorite)
   else updateDashScopeFavorite(voiceId, favorite)
 }
 // Vue evaluates watch sources immediately, so the form must exist before registration.
@@ -3236,6 +3259,10 @@ const voiceConfigReady = computed(() => {
   }
   if (createForm.ttsProvider === TTS_PROVIDER_MIMO) {
     return isMimoPresetReady.value && isMimoDesignReady.value && isMimoCloneReady.value
+  }
+  if (createForm.ttsProvider === TTS_PROVIDER_QWEN) {
+    return supportsQwen(createForm.targetLanguage) && !qwenVoiceLoading.value &&
+      qwenVoiceOptions.value.some((voice) => voice.voiceId === createForm.voiceCode && !voice.unavailable)
   }
   return Boolean(createForm.voiceCode)
 })
@@ -4778,7 +4805,7 @@ async function hydrateReplayFromAnalysis(analysis: TkReferenceAnalysisVO) {
     createForm.libraryId = analysis.libraryId
     createForm.referenceDuration = analysis.referenceDuration || DEFAULT_TARGET_DURATION
     createForm.voiceCode = createForm.voiceCode ||
-      (createForm.ttsProvider === TTS_PROVIDER_MINIMAX ? getDefaultMiniMaxVoiceCode() : defaultVoiceCode)
+      (createForm.ttsProvider === TTS_PROVIDER_QWEN ? getDefaultQwenVoiceCode() : defaultVoiceCode)
     createForm.targetLanguage = resolveTargetCountry(analysis.targetLanguage || defaultTargetLanguage)?.value || ''
     createForm.materialPurpose = normalizeMaterialPurpose(analysis.materialPurpose)
     ecommerceScriptMode.value = 'AI'
@@ -5146,7 +5173,7 @@ const handleSaveMimoVoice = async () => {
 }
 
 const handlePreviewVoice = async () => {
-  if (createForm.ttsProvider === TTS_PROVIDER_MINIMAX) {
+  if (createForm.ttsProvider === TTS_PROVIDER_QWEN) {
     return
   }
   if (!isVoiceoverEnabled.value) {
@@ -5741,6 +5768,7 @@ watch(() => selectedLibrary.value?.companyId, () => {
  applyAudioChange(() => clearAudioPreset(audioSelection, createForm)).then(refreshAudioManagers).catch(() => undefined)
 })
 
+watch(() => createForm.targetLanguage, () => loadQwenVoices())
 watch(
   () => createForm.ttsProvider,
   (provider) => {
@@ -5751,8 +5779,8 @@ watch(
     if (provider !== TTS_PROVIDER_MIMO) {
       createForm.mimoVoiceProfileId = undefined
     }
-    if (provider === TTS_PROVIDER_MINIMAX) {
-      createForm.voiceCode = getDefaultMiniMaxVoiceCode()
+    if (provider === TTS_PROVIDER_QWEN) {
+      createForm.voiceCode = getDefaultQwenVoiceCode()
       return
     }
     if (provider === TTS_PROVIDER_DASHSCOPE) {
@@ -5795,7 +5823,7 @@ watch(
 
 onMounted(() => {
   getData()
-  loadMiniMaxVoices().catch(() => undefined)
+  loadQwenVoices().catch(() => undefined)
   loadDashScopeFavorites().catch(() => undefined)
   loadCustomVoices().catch(() => undefined)
   refreshAudioManagers().catch(() => undefined)

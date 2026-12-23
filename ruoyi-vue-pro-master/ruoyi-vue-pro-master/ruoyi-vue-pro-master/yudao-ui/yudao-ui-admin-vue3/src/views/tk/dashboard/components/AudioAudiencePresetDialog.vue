@@ -35,11 +35,15 @@
             />
           </el-select>
         </el-form-item>
+        <p v-if="draft.ttsProvider === 'QWEN' && !supportsQwen(targetLanguage)">
+          {{ text('音色提供方1暂不支持当前语言，请更换配音渠道。', 'Choose a different voice provider for this language.') }}
+        </p>
         <MiniMaxVoiceSelector
-          v-if="draft.ttsProvider !== 'MIMO'"
+          v-else-if="draft.ttsProvider !== 'MIMO'"
+          :key="draft.ttsProvider + targetLanguage"
           v-model="draft.voiceCode"
           :provider="draft.ttsProvider"
-          :options="draft.ttsProvider === 'MINIMAX' ? miniMaxOptions : dashScopeOptions"
+          :options="draft.ttsProvider === 'QWEN' ? qwenOptions : dashScopeOptions"
           :is-en="isEn"
           :favorites-disabled="draft.ttsProvider === 'DASHSCOPE' && !dashScopeFavoritesReady"
           @favorite-change="favoriteChanged"
@@ -96,7 +100,7 @@
           /></el-form-item>
         </template>
         <el-button
-          v-if="draft.ttsProvider !== 'MINIMAX'"
+          v-if="draft.ttsProvider !== 'QWEN'"
           plain
           :loading="voicePreviewing"
           @click="previewVoice"
@@ -178,6 +182,7 @@ import MiniMaxVoiceSelector from './MiniMaxVoiceSelector.vue'
 import {
   audienceCategories,
   presetToForm,
+  supportsQwen,
   presetSavePayload,
   formVoicePayload
 } from '../audioSettings.mjs'
@@ -189,7 +194,7 @@ const props = defineProps<{
   presets: AudioAudiencePresetVO[]
   initialCode?: string
   bgmAssets: TkBgmAssetVO[]
-  miniMaxOptions: TkMiniMaxVoiceOptionVO[]
+  qwenOptions: TkMiniMaxVoiceOptionVO[]
   dashScopeOptions: TkMiniMaxVoiceOptionVO[]
   dashScopeFavoritesReady: boolean
   providers: Array<{ label: string; value: string }>
@@ -227,7 +232,9 @@ const openSlot = (code: string) => {
   activeCode.value = code
   const saved = props.presets.find((item) => item.audienceCode === code)
   slot.value = saved ? { ...saved } : undefined
-  Object.assign(draft, presetToForm(props.presets.find((item) => item.audienceCode === code) || {}))
+  Object.assign(draft, presetToForm(saved || {}))
+  if (saved?.ttsProvider === 'MINIMAX') message.warning(text('原音色已下线，请确认新的音色。', 'The original voice is unavailable. Confirm your new voice.'))
+  if (draft.ttsProvider === 'QWEN' && !draft.voiceCode) draft.voiceCode = 'qwen_Cherry'
 }
 watch(
   () => props.modelValue,
@@ -293,7 +300,7 @@ watch(
 )
 onBeforeUnmount(stopVoice)
 const changeProvider = () => {
-  draft.voiceCode = ''
+  draft.voiceCode = draft.ttsProvider === 'QWEN' ? 'qwen_Cherry' : ''
   draft.mimoVoiceProfileId = undefined
 }
 const favoriteChanged = (voiceId: string, favorite: boolean) =>
@@ -321,6 +328,10 @@ watch(
 watch(() => [draft.bgmAssetId, draft.bgmEnabled], stop)
 const save = async () => {
   if (saving.value) return
+  if (draft.ttsProvider === 'QWEN' && (!supportsQwen(props.targetLanguage) || !props.qwenOptions.some(v => v.voiceId === draft.voiceCode))) {
+    message.warning(text('请选择可用的配音音色', 'Select an available voice'))
+    return
+  }
   if (draft.bgmEnabled && !props.bgmAssets.some((item) => item.id === draft.bgmAssetId)) {
     message.warning(text('请选择可用音乐', 'Select available music'))
     return

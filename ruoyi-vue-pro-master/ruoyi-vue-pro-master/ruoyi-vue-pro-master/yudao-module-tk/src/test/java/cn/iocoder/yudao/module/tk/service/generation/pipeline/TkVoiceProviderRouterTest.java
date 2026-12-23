@@ -11,12 +11,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class TkVoiceProviderRouterTest {
 
     @Test
-    void newTasksDefaultToMiniMaxWhileHistoricalNullStillUsesDashScope() {
+    void newTasksDefaultToQwenWhileHistoricalNullStillUsesDashScope() {
         TkVoiceTtsClient minimax = new FakeClient("MINIMAX");
         TkVoiceProviderRouter router = new TkVoiceProviderRouter(Collections.singletonList(minimax));
         assertEquals(minimax, router.resolve("minimax"));
-        assertEquals("MINIMAX", TkTtsProviderEnum.forNewTask(null));
-        assertEquals("MINIMAX", TkTtsProviderEnum.forNewTask(" "));
+        assertEquals("QWEN", TkTtsProviderEnum.forNewTask(null));
+        assertEquals("QWEN", TkTtsProviderEnum.forNewTask(" "));
+        assertEquals("QWEN", TkTtsProviderEnum.forNewTask("qwen"));
+        assertEquals("QWEN", TkTtsProviderEnum.forNewTask("MINIMAX"));
         assertEquals("MIMO", TkTtsProviderEnum.forNewTask("mimo"));
         assertEquals("DASHSCOPE", TkTtsProviderEnum.normalize(null));
     }

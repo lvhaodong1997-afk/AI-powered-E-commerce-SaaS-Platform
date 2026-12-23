@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict')
+const test = require('node:test')
+
+test('Qwen is the default; legacy presets use Cherry without altering the saved record', async () => {
+  const { presetToForm, formVoicePayload, supportsQwen } = await import('../src/views/tk/dashboard/audioSettings.mjs')
+  const legacy = Object.freeze({ ttsProvider: 'MINIMAX', voiceCode: 'old', bgmAssetId: 8 })
+  assert.equal(presetToForm({}).ttsProvider, 'QWEN')
+  const draft = presetToForm(legacy)
+  assert.equal(draft.bgmAssetId, 8)
+  assert.equal(formVoicePayload(draft).voiceCode, 'qwen_Cherry')
+  assert.equal(formVoicePayload(draft).ttsProvider, 'QWEN')
+  assert.equal(presetToForm({ttsProvider: 'DASHSCOPE', voiceProfileId: 7}).voiceCode, 'custom:7')
+  for (const language of ['pt-BR', 'en-gb', 'es-mx', 'zh-cn', 'ko-kr']) assert.ok(supportsQwen(language))
+  for (const language of ['vi-vn', 'th-th', 'nl', 'tr-tr']) assert.ok(!supportsQwen(language))
+})
