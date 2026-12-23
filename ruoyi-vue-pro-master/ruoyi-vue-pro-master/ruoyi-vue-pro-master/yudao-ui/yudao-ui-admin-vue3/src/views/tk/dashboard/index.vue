@@ -901,24 +901,19 @@
               </div>
 
               <div class="config-drawer bgm-config-drawer">
-                <button
-                  class="config-drawer-head bgm-config-head"
-                  type="button"
-                  @click="bgmConfigExpanded = !bgmConfigExpanded"
-                >
-                  <span class="config-drawer-title">
+                <div class="config-drawer-head bgm-config-head">
+                  <button type="button" class="config-drawer-title" :aria-expanded="bgmConfigExpanded" @click="bgmConfigExpanded = !bgmConfigExpanded">
                     <strong>{{ copy.bgmTitle }}</strong><el-tag v-if="audioControlsLocked" size="small">{{ isEn ? 'From audience preset' : '来自人群预设' }}</el-tag>
                     <small>{{ bgmConfigSummary }}</small>
-                  </span>
+                  </button>
                   <span class="config-drawer-meta">
-                    <el-switch v-model="createForm.bgmEnabled" :disabled="audioControlsLocked" @click.stop />
-                    <Icon
-                      class="config-drawer-chevron"
-                      :class="{ expanded: bgmConfigExpanded }"
-                      icon="ep:arrow-down"
-                    />
+                    <el-switch v-model="createForm.bgmEnabled" :aria-label="copy.bgmTitle" :disabled="audioControlsLocked" />
+                    <el-button link type="primary" @click="bgmManagerVisible = true">{{ isEn ? 'Manage BGM' : '管理 BGM' }}</el-button>
+                    <el-button link :aria-label="copy.bgmTitle" :aria-expanded="bgmConfigExpanded" @click="bgmConfigExpanded = !bgmConfigExpanded">
+                      <Icon class="config-drawer-chevron" :class="{ expanded: bgmConfigExpanded }" icon="ep:arrow-down" />
+                    </el-button>
                   </span>
-                </button>
+                </div>
                 <div v-show="bgmConfigExpanded && createForm.bgmEnabled" class="config-drawer-body bgm-config-body">
                   <label>{{ copy.bgmSelectLabel }}</label>
                   <div class="bgm-select-row">
@@ -981,7 +976,6 @@
                 </div>
               </div>
 
-              <el-button plain @click="bgmManagerVisible = true">{{ isEn ? 'Manage BGM' : '管理 BGM' }}</el-button>
               <div class="config-drawer opening-config-drawer">
                 <button
                   class="config-drawer-head"
@@ -7741,6 +7735,19 @@ onUnmounted(() => {
   display: grid;
   min-width: 0;
   gap: 3px;
+}
+
+.bgm-config-head .config-drawer-title {
+  flex: 1;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.bgm-config-head .el-button {
+  margin: 0;
 }
 
 .config-drawer-title strong {

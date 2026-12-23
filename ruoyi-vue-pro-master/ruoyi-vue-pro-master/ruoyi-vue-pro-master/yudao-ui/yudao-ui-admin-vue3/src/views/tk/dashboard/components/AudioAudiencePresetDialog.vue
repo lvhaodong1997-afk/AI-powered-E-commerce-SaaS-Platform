@@ -2,7 +2,8 @@
   <el-dialog
     v-model="visible"
     :title="text('人群音频预设', 'Audience audio presets')"
-    width="960px"
+    width="min(960px, calc(100% - 24px))"
+    top="5vh"
     destroy-on-close
   >
     <p>{{
@@ -25,22 +26,19 @@
       </nav>
       <el-form label-position="top" class="preset-editor" @submit.prevent>
         <h3>{{ activeLabel }}</h3>
-        <el-form-item :label="text('音色提供方', 'Voice provider')">
-          <el-select v-model="draft.ttsProvider" @change="changeProvider">
-            <el-option
+        <el-radio-group class="preset-providers" v-model="draft.ttsProvider" :aria-label="text('音色提供方', 'Voice provider')" @change="changeProvider">
+            <el-radio-button
               v-for="item in providers"
               :key="item.value"
               :value="item.value"
-              :label="item.label"
-            />
-          </el-select>
-        </el-form-item>
+            >{{ item.label }}</el-radio-button>
+        </el-radio-group>
         <p v-if="draft.ttsProvider === 'QWEN' && !supportsQwen(targetLanguage)">
           {{ text('音色提供方1暂不支持当前语言，请更换配音渠道。', 'Choose a different voice provider for this language.') }}
         </p>
         <MiniMaxVoiceSelector
           v-else-if="draft.ttsProvider !== 'MIMO'"
-          :key="draft.ttsProvider + targetLanguage"
+          :key="activeCode + draft.ttsProvider + targetLanguage"
           v-model="draft.voiceCode"
           :provider="draft.ttsProvider"
           :options="draft.ttsProvider === 'QWEN' ? qwenOptions : dashScopeOptions"
@@ -106,13 +104,14 @@
           @click="previewVoice"
           >{{ text('试听音色', 'Preview voice') }}</el-button
         >
-        <el-button text @click="$emit('manage-voices')">{{
+        <el-button v-if="draft.ttsProvider !== 'QWEN'" text @click="$emit('manage-voices')">{{
           text('管理自定义音色', 'Manage custom voices')
         }}</el-button>
-        <el-divider />
-        <el-form-item :label="text('背景音乐', 'Background music')"
-          ><el-switch v-model="draft.bgmEnabled"
-        /></el-form-item>
+        <div class="preset-music">
+          <strong>{{ text('背景音乐', 'Background music') }}</strong>
+          <el-switch v-model="draft.bgmEnabled" :aria-label="text('背景音乐', 'Background music')" />
+          <el-button link type="primary" @click="$emit('manage-bgm')">{{ text('管理 BGM', 'Manage BGM') }}</el-button>
+        </div>
         <el-form-item v-if="draft.bgmEnabled" :label="text('默认 BGM', 'Default BGM')">
           <el-select
             v-model="draft.bgmAssetId"
@@ -139,9 +138,6 @@
             :step="0.01"
             :format-tooltip="(n: number) => `${Math.round(n * 100)}%`"
         /></el-form-item>
-        <el-button text @click="$emit('manage-bgm')">{{
-          text('管理 BGM', 'Manage BGM')
-        }}</el-button>
         <el-alert
           v-if="slot?.configStatus === 'INCOMPLETE'"
           :closable="false"
@@ -372,6 +368,9 @@ onBeforeUnmount(stop)
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   gap: 24px;
+  margin-top: 12px;
+  max-height: 65vh;
+  overflow-y: auto;
 }
 
 nav {
@@ -392,24 +391,62 @@ nav .el-button {
   min-width: 0;
 }
 
+.preset-providers {
+  display: flex;
+  width: 100%;
+  margin: 10px 0 14px;
+}
+
+.preset-providers :deep(.el-radio-button) {
+  flex: 1 1 auto;
+}
+
+.preset-providers :deep(.el-radio-button__inner) {
+  width: 100%;
+  padding-inline: 8px;
+}
+
+.preset-music {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--el-border-color-light);
+}
+
+.preset-music strong {
+  margin-right: auto;
+}
+
 .preset-editor :deep(.el-select) {
   flex: 1;
 }
 
 small {
   display: block;
-  margin-top: 16px;
+  margin-top: 6px;
   color: var(--el-text-color-secondary);
 }
 
 @media (width <= 700px) {
   .preset-layout {
     grid-template-columns: 1fr;
+    gap: 12px;
+    max-height: calc(95dvh - 176px);
+  }
+
+  .preset-editor :deep(.minimax-voice-list) {
+    height: clamp(140px, calc(95dvh - 540px), 232px);
   }
 
   nav {
-    max-height: 180px;
+    flex-direction: row;
     overflow: auto;
+  }
+
+  nav .el-button {
+    flex: none;
   }
 }
 </style>

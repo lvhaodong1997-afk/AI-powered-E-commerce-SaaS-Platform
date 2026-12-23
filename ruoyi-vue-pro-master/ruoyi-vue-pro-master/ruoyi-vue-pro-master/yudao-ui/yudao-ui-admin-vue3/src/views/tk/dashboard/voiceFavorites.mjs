@@ -1,3 +1,13 @@
+export function voiceAccent(option) {
+  return /^zh(?:[-_]|$)/i.test(option.language || '') ? option.description?.trim() || '' : ''
+}
+
+function matchesAccent(option, accent) {
+  if (!accent) return true
+  const value = voiceAccent(option)
+  return accent === 'regional' ? Boolean(value && value !== '普通话') : value === accent
+}
+
 /** Apply every active filter, then promote favorites without changing the provider order within each group. */
 export function filterVoiceOptions(options, filter) {
   const keyword = (filter.name || '').trim().toLowerCase()
@@ -8,9 +18,34 @@ export function filterVoiceOptions(options, filter) {
         (!filter.language || option.language === filter.language) &&
         (!filter.country || option.country === filter.country) &&
         (!filter.gender || option.gender === filter.gender) &&
+        matchesAccent(option, filter.accent) &&
         (!filter.favoritesOnly || option.favorite)
     )
     .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)))
+}
+
+// Count each dimension without its own selection so alternatives stay available.
+export function voiceFacets(options, filter) {
+  const gender = { '': 0, female: 0, male: 0 }
+  const accent = { '': 0, '普通话': 0, regional: 0 }
+  for (const option of options) {
+    const value = voiceAccent(option)
+    if (value) accent[value] = 0
+  }
+  for (const option of filterVoiceOptions(options, { ...filter, gender: '', accent: '' })) {
+    if (matchesAccent(option, filter.accent)) {
+      gender['']++
+      if (option.gender) gender[option.gender] = (gender[option.gender] || 0) + 1
+    }
+    if (filter.gender && filter.gender !== option.gender) continue
+    accent['']++
+    const value = voiceAccent(option)
+    if (value) {
+      accent[value]++
+      if (value !== '普通话') accent.regional++
+    }
+  }
+  return { gender, accent }
 }
 
 export function getVoiceEmptyState(options, filter) {

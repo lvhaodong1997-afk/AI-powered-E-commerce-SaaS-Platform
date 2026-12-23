@@ -1,5 +1,40 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
+const catalog = require('../../../yudao-module-tk/src/main/resources/voice/qwen_voice_catalog.json')
+const voices = catalog.map(({ id, gender, accent }) => ({
+  label: id, voiceId: `qwen_${id}`, gender, language: 'zh', description: accent,
+  favorite: ['Sunny', 'Kiki', 'Cherry'].includes(id)
+}))
+
+test('Qwen dialects intersect gender without restricting counts on the active axis', async () => {
+  const { filterVoiceOptions, voiceFacets } = await import('../src/views/tk/dashboard/voiceFavorites.mjs')
+  const by = (filter) => filterVoiceOptions(voices, filter).map((v) => v.label)
+  assert.deepEqual(by({ gender: 'female', accent: '四川话' }), ['Sunny'])
+  assert.deepEqual(by({ gender: 'male', accent: '四川话' }), ['Eric'])
+  assert.deepEqual(by({ gender: 'female', accent: '粤语' }), ['Kiki'])
+  assert.deepEqual(by({ gender: 'male', accent: '粤语' }), ['Rocky'])
+  const all = voiceFacets(voices, {})
+  assert.equal(all.gender.male, 26)
+  assert.equal(all.gender.female, 22)
+  assert.equal(all.accent['普通话'], 38)
+  assert.equal(all.accent.regional, 10)
+  const filtered = voiceFacets(voices, { gender: 'female', accent: '四川话' })
+  assert.equal(filtered.gender.male, 1)
+  assert.equal(filtered.accent['北京话'], 0)
+  assert.equal(filtered.accent.regional, 3)
+  assert.equal(filtered.accent[''], 22)
+})
+
+test('search, regional dialects and favorites combine; non-Chinese descriptions are not dialects', async () => {
+  const { filterVoiceOptions, voiceFacets, voiceAccent } = await import('../src/views/tk/dashboard/voiceFavorites.mjs')
+  const filter = { favoritesOnly: true, accent: 'regional', name: '  SUN ' }
+  assert.deepEqual(filterVoiceOptions(voices, filter).map(v => v.label), ['Sunny'])
+  assert.equal(voiceFacets(voices, filter).accent['粤语'], 0)
+  assert.equal(voiceFacets(voices, {favoritesOnly: true}).accent.regional, 2)
+  assert.equal(voiceAccent({language: 'en', description: '普通话'}), '')
+  assert.equal(voiceAccent({language: 'zh-cn', description: '天津话'}), '天津话')
+  assert.equal(filterVoiceOptions([{label:'Unknown',language:'zh'}], {accent:'regional'}).length, 0)
+})
 
 test('Qwen is the default; legacy presets use Cherry without altering the saved record', async () => {
   const { presetToForm, formVoicePayload, supportsQwen } = await import('../src/views/tk/dashboard/audioSettings.mjs')

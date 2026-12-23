@@ -58,7 +58,7 @@ function harness(provider = 'MINIMAX') {
         }
       },
     require: (name) => {
-      if (name === 'vue') return { ...vue, onBeforeUnmount: () => {}, watch: () => {} }
+      if (name === 'vue') return { ...vue, onBeforeUnmount: () => {} }
       if (name === 'element-plus') return { ElMessage: { error: (value) => errors.push(value) } }
       if (name === '@/api/tk/voice') return { TkMiniMaxVoiceApi: api, TkVoiceFavoriteApi: api }
       if (name === '@/hooks/web/useTkI18n') return { useTkI18n: () => ({ tt: (key) => key }) }
@@ -66,7 +66,7 @@ function harness(provider = 'MINIMAX') {
     }
   })
   const expose =
-    '\nglobalThis.selector = { props, filter, filteredOptions, selectVoice, toggleFavorite, tt, languageOptions, countryOptions, genderOptions, playingVoiceId, togglePreview, favoriteState, favoriteCount, getVoiceEmptyState }'
+    '\nglobalThis.selector = { props, filter, filteredOptions, selectVoice, toggleFavorite, tt, languageOptions, countryOptions, genderOptions, playingVoiceId, togglePreview, favoriteState, favoriteCount, getVoiceEmptyState, isQwen, showAccents, facets, voiceAccent, genderLabel, accentLabel, selectedSummary }'
   vm.runInContext(
     ts.transpileModule(script + expose, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
@@ -104,6 +104,22 @@ function find(node, predicate) {
   }
 }
 async function main() {
+  const qwen = harness('QWEN')
+  qwen.props.options = [
+    { voiceId: 'VoiceA', label: 'Cherry', language: 'zh', gender: 'female', description: '普通话' },
+    { voiceId: 'VoiceB', label: 'Eric', language: 'zh', gender: 'male', description: '四川话' }
+  ]
+  await vue.nextTick()
+  qwen.selector.filter.accent = '四川话'
+  assert.equal(qwen.selector.filteredOptions.value[0].label, 'Eric')
+  assert.match(qwen.selector.selectedSummary.value, /^Cherry · voice.female · 普通话$/)
+  assert.ok(find(render(qwen.ctx, []), (node) => node.props?.['aria-label'] === 'voice.allAccents'))
+  qwen.props.options = qwen.props.options.map((item) => ({ ...item, language: 'en', description: '' }))
+  await vue.nextTick()
+  assert.equal(qwen.selector.filter.accent, '')
+  assert.equal(qwen.selector.filteredOptions.value.length, 2)
+  assert.equal(qwen.emitted.length, 0)
+  assert.ok(!find(render(qwen.ctx, []), (node) => node.props?.['aria-label'] === 'voice.allAccents'))
   const h = harness()
   // Execute the compiled template's real bubbling guards: keyboard activation on stars must never select.
   const tree = render(h.ctx, [])
