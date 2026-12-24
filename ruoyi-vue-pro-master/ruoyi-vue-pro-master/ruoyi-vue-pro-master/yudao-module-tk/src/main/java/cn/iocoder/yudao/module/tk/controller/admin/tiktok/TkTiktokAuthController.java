@@ -6,7 +6,6 @@ import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.tk.controller.admin.tiktok.vo.*;
 import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokAuthCallbackResult;
 import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokAuthService;
-import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokDualAuthTestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -17,7 +16,6 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
 import javax.annotation.security.PermitAll;
-import javax.servlet.http.HttpServletResponse;
 import javax.validation.Valid;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -30,8 +28,6 @@ public class TkTiktokAuthController {
 
     @Resource
     private TkTiktokAuthService authService;
-    @Resource
-    private TkTiktokDualAuthTestService dualTest;
 
     @PostMapping("/redirect-url")
     @Operation(summary = "创建 TikTok 官方页面授权地址")
@@ -48,12 +44,7 @@ public class TkTiktokAuthController {
     public String callback(@RequestParam(value = "code", required = false) String code,
                            @RequestParam(value = "state", required = false) String state,
                            @RequestParam(value = "error", required = false) String error,
-                           @RequestParam(value = "error_description", required = false) String errorDescription,
-                           @CookieValue(value = TkTiktokDualTestController.BROWSER, required = false) String browser,
-                           HttpServletResponse response) {
-        if (state != null && state.startsWith(TkTiktokDualAuthTestService.PREFIX)) {
-            return TkTiktokDualTestController.result(response, dualTest.callback(state, browser, code, error));
-        }
+                           @RequestParam(value = "error_description", required = false) String errorDescription) {
         return renderCallbackPage(authService.handleCallback(code, state, error, errorDescription));
     }
 

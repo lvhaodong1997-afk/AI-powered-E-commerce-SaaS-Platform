@@ -5,247 +5,360 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.tk.controller.admin.tiktok.TkTiktokAuthController;
-import cn.iocoder.yudao.module.tk.controller.admin.tiktok.TkTiktokDualTestController;
+import cn.iocoder.yudao.module.tk.service.config.TkApiKeyConfigService;
 import cn.iocoder.yudao.module.tk.service.scope.TkDataScopeService;
 import cn.iocoder.yudao.module.tk.service.scope.TkUserScope;
 import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokDualAuthTestService.Status;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockHttpServletResponse;
+import com.github.fppt.jedismock.RedisServer;
+import org.junit.jupiter.api.*;
+import org.redisson.Redisson;
+import org.redisson.api.RedissonClient;
+import org.redisson.config.Config;
+import org.redisson.spring.data.connection.RedissonConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
-import java.net.URI;
 import java.time.Clock;
 import java.util.Collections;
-import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
-import static cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokDualAuthTestService.Outcome.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TkTiktokDualAuthTestServiceTest {
-    private static final String CALLBACK = "https://test.example/admin-api/tk/tiktok-auth/callback";
-    private static final String B_SCOPES = "user.info.basic,video.publish,video.upload";
-    private static final String A_SCOPES = "user.info.basic,video.list";
-    private final TkTiktokApiClient a = mock(TkTiktokApiClient.class);
-    private final TkTiktokApiClient b = mock(TkTiktokApiClient.class);
+    private static final String B = "user.info.basic,video.publish,video.upload";
+    private static final String A = "user.info.basic,video.list";
+    private static RedisServer server;
+    private static RedissonClient client;
+    private static StringRedisTemplate redis;
+    private final TkTiktokApiClient a = mock(TkTiktokApiClient.class), b = mock(TkTiktokApiClient.class);
     private final TkDataScopeService scopes = mock(TkDataScopeService.class);
-    private final TkTiktokTokenCipher cipher = mock(TkTiktokTokenCipher.class);
+    private final TkTiktokTokenCipher cipher = new TkTiktokTokenCipher();
+    private final AtomicLong now = new AtomicLong(100000L);
     private final Clock clock = mock(Clock.class);
-    private final TkTiktokDualAuthTestService flow = new TkTiktokDualAuthTestService(a, cipher, scopes, 12, 19, 55, clock);
-    private final MockMultipartFile file = new MockMultipartFile("file", "example.mp4", "video/mp4",
-            new byte[] {0, 0, 0, 12, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'});
+    private final MockMultipartFile file = new MockMultipartFile("file", "demo.mp4", "video/mp4",
+            new byte[]{0,0,0,12,'f','t','y','p','i','s','o','m'});
+    private TkTiktokDualAuthTestService flow;
+
+    @BeforeAll
+    static void redisStart() throws Exception {
+        server = RedisServer.newRedisServer().start();
+        Config config = new Config();
+        config.useSingleServer().setAddress("redis://127.0.0.1:" + server.getBindPort())
+                .setConnectionMinimumIdleSize(1).setConnectionPoolSize(2);
+        client = Redisson.create(config);
+        RedissonConnectionFactory factory = new RedissonConnectionFactory(client);
+        factory.afterPropertiesSet();
+        redis = new StringRedisTemplate(factory);
+    }
+
+    @AfterAll
+    static void redisStop() throws Exception {
+        if (client != null) client.shutdown();
+        if (server != null) server.stop();
+    }
+
+    private TkTiktokDualAuthTestService service() {
+        return new TkTiktokDualAuthTestService(a, cipher, scopes, redis, 12, 19, 55, clock);
+    }
 
     @BeforeEach
     void setup() {
-        when(clock.millis()).thenReturn(100000L);
+        redis.delete("tk:dual-test:v1:55:12:19");
+        when(clock.millis()).thenAnswer(i -> now.get());
         when(scopes.getCurrentScope()).thenReturn(new TkUserScope(19L, 12L, "TENANT_ADMIN", 5L));
+        TkApiKeyConfigService config = mock(TkApiKeyConfigService.class);
+        when(config.getValue("TIKTOK", "token-secret")).thenAnswer(i -> {
+            assertEquals(55L, TenantContextHolder.getTenantId());
+            return "local-unit-test-only";
+        });
+        ReflectionTestUtils.setField(cipher, "configService", config);
         when(a.forChannel("B")).thenReturn(b);
-        config(a, "app-a", A_SCOPES);
-        config(b, "app-b", B_SCOPES);
+        stub(a, "a", A);
+        stub(b, "b", B);
+        flow = service();
     }
 
-    private void config(TkTiktokApiClient client, String key, String granted) {
+    private ObjectNode json() { return (ObjectNode) JsonUtils.parseTree("{}"); }
+
+    private ObjectNode grant(String app, String scope, int seconds) {
+        return json().put("open_id", "id-" + app).put("access_token", "access-" + app).put("scope", scope)
+                .put("refresh_token", "refresh-" + app).put("expires_in", seconds).put("refresh_expires_in", 20000);
+    }
+
+    private void stub(TkTiktokApiClient client, String app, String scope) {
         when(client.isConfigured()).thenReturn(true);
-        when(client.getClientKey()).thenReturn(key);
-        when(client.getRedirectUri()).thenReturn(CALLBACK);
-        ObjectNode data = (ObjectNode) JsonUtils.parseTree("{}");
-        data.put("open_id", key).put("access_token", "token-" + key).put("scope", granted);
-        when(client.exchangeCode(key, CALLBACK, null)).thenReturn(data);
-        when(client.queryBasicIdentity("token-" + key)).thenReturn(TkTiktokApiClient.parseUserInfo(JsonUtils.parseTree(
-                "{\"error\":{\"code\":\"ok\"},\"data\":{\"user\":{\"display_name\":\"Same nickname\",\"open_id\":\"" + key + "\"}}}")));
-        when(cipher.encrypt("token-" + key)).thenReturn("encrypted-" + key);
-        when(cipher.decrypt("encrypted-" + key)).thenReturn("token-" + key);
+        when(client.getClientKey()).thenReturn("key-" + app);
+        when(client.createQrCode(anyString(), eq(scope))).thenReturn(json().put("token", "qr-" + app)
+                .put("scan_qrcode_url", "aweme://authorize?authType=100&client_key=key-" + app + "&client_ticket=tobefilled&other=1"));
+        when(client.exchangeCode("code-" + app, null, null)).thenReturn(grant(app, scope, 3600));
+        when(client.queryBasicIdentity("access-" + app)).thenReturn(TkTiktokApiClient.parseUserInfo(JsonUtils.parseTree(
+                "{\"error\":{\"code\":\"ok\"},\"data\":{\"user\":{\"display_name\":\"Same nickname\",\"open_id\":\"id-" + app + "\"}}}")));
     }
 
-    private String field(String url, String field) {
-        return UriComponentsBuilder.fromUriString(url).build().getQueryParams().getFirst(field);
+    private String ticket(Status s) {
+        return UriComponentsBuilder.fromUriString(s.getQrUrl()).build().getQueryParams().getFirst("client_ticket");
     }
 
-    private String begin(Status run) {
-        return flow.begin(URI.create(run.getQrUrl()).getFragment(), "browser");
+    private Status poll(Status s) {
+        now.addAndGet(3500);
+        return flow.status(s.getId());
     }
 
-    private String first(Status run) {
-        String url = begin(run);
-        assertEquals("app-b", field(url, "client_key"));
-        assertEquals(B_SCOPES, field(url, "scope"));
-        assertNull(begin(run));
-        String state = field(url, "state");
-        assertEquals(INVALID, flow.callback(state, "other", "app-b", null).getOutcome());
-        TkTiktokDualAuthTestService.Step step = flow.callback(state, "browser", "app-b", null);
-        assertEquals(NEXT, step.getOutcome());
-        assertEquals(INVALID, flow.callback(state, "browser", "app-b", null).getOutcome());
-        assertEquals("app-a", field(step.getRedirect(), "client_key"));
-        assertEquals(A_SCOPES, field(step.getRedirect(), "scope"));
-        String next = field(step.getRedirect(), "state");
-        assertNotEquals(state, next);
-        return next;
+    private Status confirm(Status s) {
+        boolean first = s.getPhase().equals("B");
+        String app = first ? "b" : "a";
+        when((first ? b : a).checkQrCode("qr-" + app)).thenReturn(json().put("status", "confirmed")
+                .put("client_ticket", ticket(s)).put("redirect_uri", "https://test.example/?code=code-" + app));
+        return poll(s);
     }
 
-    private String ready() {
-        Status run = flow.start();
-        String state = first(run);
-        assertEquals(COMPLETE, flow.callback(state, "browser", "app-a", null).getOutcome());
-        assertEquals(INVALID, flow.callback(state, "browser", "app-a", null).getOutcome());
-        Status status = flow.status(run.getId());
-        assertTrue(status.isPublisherGranted() && status.isStatsGranted());
-        assertEquals("READY", status.getPhase());
-        assertNull(status.getQrUrl());
-        String json = JsonUtils.toJsonString(status);
-        assertTrue(JsonUtils.parseTree(json).path("publisherGranted").asBoolean());
-        assertEquals("Same nickname", JsonUtils.parseTree(json).path("statsName").asText());
-        assertFalse(json.contains("token-") || json.contains("encrypted-") || json.contains(state));
-        return run.getId();
+    private Status ready() {
+        Status first = flow.start();
+        assertEquals("B", first.getPhase());
+        Status second = confirm(first);
+        assertEquals("A", second.getPhase());
+        assertTrue(second.isPublisherGranted());
+        assertNotEquals(ticket(first), ticket(second));
+        assertTrue(second.getQrUrl().startsWith("aweme://authorize?authType=100&client_key=key-a&client_ticket="));
+        Status completed = confirm(second);
+        assertEquals("READY", completed.getPhase());
+        assertNull(completed.getQrUrl());
+        assertTrue(completed.isStatsGranted());
+        assertNull(completed.getViews());
+        return completed;
     }
 
-    private String sent() {
-        String id = ready();
-        when(b.initVideoPost(eq("token-app-b"), eq("UPLOAD_TO_INBOX"), anyMap()))
-                .thenReturn(new TkTiktokApiClient.PublishResult(true, "test-post", "https://upload.example/test", null, null));
-        assertEquals("PENDING", flow.draft(id, file, true).getPhase());
-        assertThrows(ServiceException.class, () -> flow.draft(id, file, true));
-        verify(b).uploadVideoChunks(eq("https://upload.example/test"), any(byte[].class), eq(12), eq(1));
+    private void inbox(String token) {
+        when(b.initVideoPost(eq(token), eq("UPLOAD_TO_INBOX"), anyMap())).thenReturn(
+                new TkTiktokApiClient.PublishResult(true, "post-1", "https://upload.example/1", null, null));
+    }
+
+    private String send() {
+        Status s = ready();
+        inbox("access-b");
+        assertEquals("PENDING", flow.draft(s.getId(), file, true).getPhase());
+        verify(b).uploadVideoChunks(eq("https://upload.example/1"), any(byte[].class), eq(12), eq(1));
         verify(a, never()).initVideoPost(anyString(), anyString(), anyMap());
-        return id;
+        return s.getId();
+    }
+
+    private TkTiktokApiClient.VideoQueryResult video(String item) {
+        return TkTiktokApiClient.parseVideoQueryResult(JsonUtils.parseTree(
+                "{\"error\":{\"code\":\"ok\"},\"data\":{\"videos\":[" + item + "]}}"));
+    }
+
+    private void published(String token) {
+        when(b.fetchPostStatusOnce(token, "post-1")).thenReturn(new TkTiktokApiClient.PostStatusResult(
+                true, "PUBLISH_COMPLETE", null, null, Collections.singletonList("123")));
     }
 
     @Test
-    void disabledByDefaultAndIsolatedByTenantAndUser() {
-        assertFalse(new TkTiktokDualAuthTestService(a, cipher, scopes, 0, 0, 0).available());
-        assertFalse(new TkTiktokDualAuthTestService(a, cipher, scopes, 12, 19, 0).available());
-        Status run = flow.start();
-        when(scopes.getCurrentScope()).thenReturn(new TkUserScope(19L, 99L, "TENANT_ADMIN", 5L));
-        assertFalse(flow.available());
-        assertThrows(ServiceException.class, () -> flow.status(run.getId()));
-        assertThrows(ServiceException.class, () -> flow.draft(run.getId(), file, true));
-        when(scopes.getCurrentScope()).thenReturn(new TkUserScope(20L, 12L, "TENANT_ADMIN", 5L));
-        assertThrows(ServiceException.class, flow::start);
-        assertThrows(ServiceException.class, () -> flow.close(run.getId()));
-        assertThrows(ServiceException.class, () -> flow.verify(run.getId()));
+    void firstQrIsFromThePublisherNotOurMobileLoginPage() {
+        Status first = flow.start();
+        assertEquals("B", first.getPhase());
+        assertTrue(first.getQrUrl().startsWith("aweme://authorize?authType=100&client_key=key-b&client_ticket="));
+        assertTrue(first.getQrUrl().endsWith("&other=1"));
+        assertNotEquals("tobefilled", ticket(first));
+        verify(a, never()).createQrCode(anyString(), anyString());
+        when(b.checkQrCode("qr-b")).thenReturn(json().put("status", "new").put("client_ticket", ""),
+                json().put("status", "scanned").put("client_ticket", ticket(first)));
+        assertFalse(poll(first).isScanned());
+        assertTrue(poll(first).isScanned());
+        flow.status(first.getId());
+        verify(b, times(2)).checkQrCode("qr-b");
+        verify(b, never()).exchangeCode(anyString(), any(), any());
     }
 
     @Test
-    void designatedUserLosesAccessAfterDemotionOrPlatformSwitch() {
-        String id = flow.start().getId();
-        for (String level : new String[] {"TENANT_USER", "PLATFORM_ADMIN"}) {
-            when(scopes.getCurrentScope()).thenReturn(new TkUserScope(19L, 12L, level, 5L));
-            assertFalse(flow.available());
-            assertThrows(ServiceException.class, () -> flow.status(id));
-            assertThrows(ServiceException.class, flow::start);
+    void rejectsBrowserLoginWrongAppAndAmbiguousTickets() {
+        for (String url : new String[]{"https://www.tiktok.com/login?client_key=key-b&client_ticket=x",
+                "aweme://authorize?client_key=key-a&client_ticket=x", "aweme://other?client_key=key-b&client_ticket=x",
+                "aweme://authorize?client_key=key-b&client_ticket=x&client_ticket=y"}) {
+            when(b.createQrCode(anyString(), eq(B))).thenReturn(json().put("token", "qr-b").put("scan_qrcode_url", url));
+            Status retry = flow.start();
+            assertEquals("RETRY", retry.getPhase());
+            assertNull(retry.getQrUrl());
+            flow.close(retry.getId());
         }
     }
 
-    private <T> T fromAppConfig(T value) {
-        assertEquals(55L, TenantContextHolder.getTenantId());
-        assertFalse(TenantContextHolder.isIgnore());
-        return value;
+    @Test
+    void staleCloseCannotRemoveANewerSessionAndRetryOnlyRenewsQr() {
+        Status previous = flow.start();
+        flow.close(previous.getId());
+        Status current = flow.start();
+        flow.close(previous.getId());
+        assertNull(flow.status(previous.getId()));
+        now.addAndGet(181000L);
+        assertEquals("RETRY", flow.status(current.getId()).getPhase());
+        Status retried = flow.retry(current.getId());
+        assertEquals("B", retried.getPhase());
+        assertNotEquals(ticket(current), ticket(retried));
+        assertEquals(1619, retried.getRemainingSeconds());
+        verify(b, never()).checkQrCode(anyString());
     }
 
     @Test
-    void appConfigIsSeparateFromOperatorDuringAuthorizationDraftAndLookup() {
-        when(a.getRedirectUri()).thenAnswer(i -> fromAppConfig(CALLBACK));
-        when(a.isConfigured()).thenAnswer(i -> fromAppConfig(true));
-        when(a.getClientKey()).thenAnswer(i -> fromAppConfig("app-a"));
-        ObjectNode grant = (ObjectNode) JsonUtils.parseTree("{}");
-        grant.put("open_id", "app-a").put("access_token", "token-app-a").put("scope", A_SCOPES);
-        when(a.exchangeCode("app-a", CALLBACK, null)).thenAnswer(i -> fromAppConfig(grant));
-        when(cipher.encrypt(anyString())).thenAnswer(i -> fromAppConfig(i.<String>getArgument(0).replace("token-", "encrypted-")));
-        when(cipher.decrypt(anyString())).thenAnswer(i -> fromAppConfig(i.<String>getArgument(0).replace("encrypted-", "token-")));
+    void disabledByDefaultAndIsolatedByTenantUserAndRole() {
+        assertFalse(new TkTiktokDualAuthTestService(a, cipher, scopes, redis, 0, 0, 0).available());
+        assertFalse(new TkTiktokDualAuthTestService(a, cipher, scopes, redis, 12, 19, 0).available());
+        String id = flow.start().getId();
+        for (TkUserScope denied : new TkUserScope[]{new TkUserScope(19L, 99L, "TENANT_ADMIN", 5L),
+                new TkUserScope(20L, 12L, "TENANT_ADMIN", 5L), new TkUserScope(19L, 12L, "TENANT_USER", 5L),
+                new TkUserScope(19L, 12L, "PLATFORM_ADMIN", 5L)}) {
+            when(scopes.getCurrentScope()).thenReturn(denied);
+            assertFalse(flow.available());
+            assertThrows(ServiceException.class, flow::start);
+            assertThrows(ServiceException.class, () -> flow.status(id));
+            assertThrows(ServiceException.class, () -> flow.retry(id));
+            assertThrows(ServiceException.class, () -> flow.draft(id, file, true));
+            assertThrows(ServiceException.class, () -> flow.verify(id));
+            assertThrows(ServiceException.class, () -> flow.close(id));
+        }
+    }
+
+    @Test
+    void rejectsStaleTicketOrStateAndNeverExchangesThem() {
+        Status initial = flow.start();
+        when(b.checkQrCode("qr-b")).thenReturn(json().put("status", "confirmed").put("client_ticket", "other").put("code", "code-b"));
+        assertEquals("RETRY", poll(initial).getPhase());
+        Status next = flow.retry(initial.getId());
+        assertNotEquals(ticket(initial), ticket(next));
+        when(b.checkQrCode("qr-b")).thenReturn(json().put("status", "confirmed").put("client_ticket", ticket(next))
+                .put("redirect_uri", "https://test.example/?code=code-b&state=other"));
+        assertEquals("RETRY", poll(next).getPhase());
+        verify(b, never()).exchangeCode(anyString(), any(), any());
+    }
+
+    @Test
+    void secondCodeCanExpireOrBeDeclinedWithoutDiscardingB() {
+        Status second = confirm(flow.start());
+        for (String failure : new String[]{"expired", "cancelled"}) {
+            when(a.checkQrCode("qr-a")).thenReturn(json().put("status", failure));
+            Status expired = poll(second);
+            assertEquals("RETRY", expired.getPhase());
+            assertNull(expired.getQrUrl());
+            assertTrue(expired.isPublisherGranted());
+            Status next = flow.retry(expired.getId());
+            assertEquals("A", next.getPhase());
+            assertNotEquals(ticket(second), ticket(next));
+            second = next;
+        }
+        assertEquals("READY", confirm(second).getPhase());
+        verify(b).createQrCode(anyString(), eq(B));
+        verify(b).exchangeCode("code-b", null, null);
+    }
+
+    @Test
+    void rejectedOrMissingScopesDoNotFallBackToDefaults() {
+        when(a.exchangeCode("code-a", null, null)).thenReturn(grant("a", "user.info.basic", 3600));
+        Status denied = confirm(confirm(flow.start()));
+        assertEquals("RETRY", denied.getPhase());
+        assertTrue(denied.getNote().contains("video.list"));
+        assertThrows(ServiceException.class, () -> flow.draft(denied.getId(), file, true));
+    }
+
+    @Test
+    void encryptedPairSurvivesServiceRestartWithoutExposingCredentialsOrExtendingTtl() {
         TenantUtils.execute(12L, () -> {
-            String id = sent();
-            List<String> ids = Collections.singletonList("123");
-            when(b.fetchPostStatusOnce("token-app-b", "test-post")).thenReturn(
-                    new TkTiktokApiClient.PostStatusResult(true, "PUBLISH_COMPLETE", null, null, ids));
-            when(a.queryVideoShareUrl("token-app-a", ids)).thenAnswer(i -> {
-                assertEquals(12L, TenantContextHolder.getTenantId());
-                return video("{\"id\":\"123\",\"view_count\":1}");
-            });
-            assertEquals("VERIFIED", flow.verify(id).getPhase());
+            Status s = ready();
+            String key = redis.keys("tk:dual-test:*").iterator().next();
+            String stored = redis.opsForValue().get(key);
+            assertTrue(stored.startsWith("aesgcm:"));
+            assertFalse(stored.contains("access-a") || stored.contains("refresh-b"));
+            assertTrue(redis.getExpire(key) > 0 && redis.getExpire(key) <= 1800);
+            flow = service();
+            Status recovered = flow.start();
+            assertEquals(s.getId(), recovered.getId());
+            assertEquals("READY", recovered.getPhase());
+            String response = JsonUtils.toJsonString(recovered);
+            assertFalse(response.contains("access-") || response.contains("refresh-") || response.contains("id-a"));
             assertEquals(12L, TenantContextHolder.getTenantId());
+            now.addAndGet(1800001L);
+            assertNull(flow.status(s.getId()));
+            assertFalse(redis.hasKey(key));
         });
     }
 
     @Test
-    void rejectsDifferentCallbackAndReplacedSession() {
-        Status old = flow.start();
-        Status next = flow.start();
-        flow.close(old.getId());
-        assertNull(begin(old));
-        assertNotNull(begin(next));
-        when(b.getRedirectUri()).thenReturn("https://other.example/redirect");
-        assertThrows(ServiceException.class, flow::start);
-    }
-
-    @Test
-    void scopesMustBeExplicitAndCannotFallBackToDefaults() {
-        Status r = flow.start();
-        String second = first(r);
-        config(a, "app-a", "user.info.basic");
-        assertEquals(FAILED, flow.callback(second, "browser", "app-a", null).getOutcome());
-        assertTrue(flow.status(r.getId()).getNote().contains("video.list"));
-        assertThrows(ServiceException.class, () -> flow.draft(r.getId(), file, true));
-    }
-
-    @Test
-    void declineAndExpiredCallbacksDoNotExchangeCodes() {
-        Status run = flow.start();
-        String second = first(run);
-        assertEquals(DECLINED, flow.callback(second, "browser", null, "access_denied").getOutcome());
-        assertFalse(flow.status(run.getId()).isStatsGranted());
-        assertEquals(INVALID, flow.callback(second, "browser", "app-a", null).getOutcome());
-        verify(a, never()).exchangeCode(anyString(), anyString(), any());
-        Status other = flow.start();
-        String state = field(begin(other), "state");
-        when(clock.millis()).thenReturn(2000000L);
-        assertEquals(INVALID, flow.callback(state, "browser", "app-b", null).getOutcome());
-        assertNull(flow.status(other.getId()));
-        flow.expire();
-        verify(b, times(1)).exchangeCode(anyString(), anyString(), any());
-    }
-
-    @Test
-    void sendingRequiresExplicitConfirmationAndValidFile() {
-        String id = ready();
+    void requiresConsentAndValidMp4AndNeverResendsAfterRestart() {
+        String id = ready().getId();
         assertThrows(ServiceException.class, () -> flow.draft(id, file, false));
         assertThrows(ServiceException.class, () -> flow.draft(id, new MockMultipartFile("x", new byte[12]), true));
         assertThrows(ServiceException.class, () -> flow.verify(id));
-        verify(b, never()).initVideoPost(anyString(), anyString(), anyMap());
+        inbox("access-b");
+        flow.draft(id, file, true);
+        flow = service();
+        assertEquals("PENDING", flow.start().getPhase());
+        assertThrows(ServiceException.class, () -> flow.draft(id, file, true));
+        verify(b).initVideoPost(anyString(), eq("UPLOAD_TO_INBOX"), anyMap());
         flow.close(id);
         assertNull(flow.status(id));
+        assertTrue(redis.keys("tk:dual-test:*").isEmpty());
+    }
+
+    @Test
+    void refreshesEachGrantOnlyOnItsOwnChannelAndSavesRotatedTokens() {
+        when(b.exchangeCode("code-b", null, null)).thenReturn(grant("b", B, 120));
+        when(a.exchangeCode("code-a", null, null)).thenReturn(grant("a", A, 120));
+        String id = ready().getId();
+        now.addAndGet(130000);
+        when(b.refreshAccessToken("refresh-b")).thenReturn(new TkTiktokApiClient.TokenRefreshResult(
+                true, "new-b", "next-b", 180L, 3600L, B, "id-b", null, null));
+        when(a.refreshAccessToken("refresh-a")).thenReturn(new TkTiktokApiClient.TokenRefreshResult(
+                true, "new-a", "next-a", 3600L, 3600L, A, "id-a", null, null));
+        inbox("new-b");
+        assertEquals("PENDING", flow.draft(id, file, true).getPhase());
+        verify(a, never()).refreshAccessToken(anyString());
+        now.addAndGet(190000);
+        flow = service();
+        when(b.refreshAccessToken("next-b")).thenReturn(new TkTiktokApiClient.TokenRefreshResult(
+                true, "latest-b", "new-refresh-b", 3600L, 3600L, B, "id-b", null, null));
+        published("latest-b");
+        when(a.queryVideoShareUrl(eq("new-a"), anyList())).thenReturn(video("{\"id\":\"123\",\"view_count\":5}"));
+        assertEquals("VERIFIED", flow.verify(id).getPhase());
+        verify(a).refreshAccessToken("refresh-a");
+        verify(b).refreshAccessToken("refresh-b");
+        verify(b).refreshAccessToken("next-b");
+        verify(b, never()).queryVideoShareUrl(anyString(), anyList());
+    }
+
+    @Test
+    void changedIdentityOnRefreshCannotPublish() {
+        when(b.exchangeCode("code-b", null, null)).thenReturn(grant("b", B, 120));
+        String id = ready().getId();
+        now.addAndGet(130000);
+        when(b.refreshAccessToken("refresh-b")).thenReturn(new TkTiktokApiClient.TokenRefreshResult(
+                true, "wrong", "other", 3600L, 3600L, B, "id-other", null, null));
+        assertEquals("FAILED", flow.draft(id, file, true).getPhase());
+        verify(b, never()).initVideoPost(anyString(), anyString(), anyMap());
     }
 
     @Test
     void noPublicVideoDoesNotQueryAOrInferMismatch() {
-        String id = sent();
-        when(b.fetchPostStatusOnce("token-app-b", "test-post")).thenReturn(
+        String id = send();
+        when(b.fetchPostStatusOnce("access-b", "post-1")).thenReturn(
                 new TkTiktokApiClient.PostStatusResult(true, "PUBLISH_COMPLETE", null, null));
         assertEquals("PENDING", flow.verify(id).getPhase());
         verify(a, never()).queryVideoShareUrl(anyString(), anyList());
         assertThrows(ServiceException.class, () -> flow.verify(id));
     }
 
-    private TkTiktokApiClient.VideoQueryResult video(String json) {
-        return TkTiktokApiClient.parseVideoQueryResult(JsonUtils.parseTree(
-                "{\"error\":{\"code\":\"ok\"},\"data\":{\"videos\":[" + json + "]}}"));
-    }
-
     @Test
     void matchesExactPublicVideoAndDistinguishesZeroFromMissingViews() {
-        String id = sent();
-        List<String> ids = Collections.singletonList("123");
-        when(b.fetchPostStatusOnce("token-app-b", "test-post")).thenReturn(
-                new TkTiktokApiClient.PostStatusResult(true, "PUBLISH_COMPLETE", null, null, ids));
-        when(a.queryVideoShareUrl("token-app-a", ids)).thenReturn(video("{\"id\":\"999\",\"view_count\":123}"),
-                video("{\"id\":\"123\"}"), video("{\"id\":\"123\",\"view_count\":0}"));
+        String id = send();
+        published("access-b");
+        when(a.queryVideoShareUrl("access-a", Collections.singletonList("123"))).thenReturn(
+                video("{\"id\":\"999\",\"view_count\":4}"), video("{\"id\":\"123\"}"), video("{\"id\":\"123\",\"view_count\":0}"));
         assertEquals("PENDING", flow.verify(id).getPhase());
-        when(clock.millis()).thenReturn(111000L);
+        now.addAndGet(11000);
         assertNull(flow.verify(id).getViews());
-        when(clock.millis()).thenReturn(122000L);
+        now.addAndGet(11000);
         Status result = flow.verify(id);
         assertEquals("VERIFIED", result.getPhase());
         assertEquals("123", result.getVideoId());
@@ -254,30 +367,11 @@ class TkTiktokDualAuthTestServiceTest {
     }
 
     @Test
-    void mobileFlowUsesSameCookieAndDoesNotInterceptOrdinaryCallbacks() {
-        TkTiktokDualTestController pc = new TkTiktokDualTestController();
-        ReflectionTestUtils.setField(pc, "service", flow);
+    void ordinaryCallbackIsIndependent() {
         TkTiktokAuthController callback = new TkTiktokAuthController();
         TkTiktokAuthService normal = mock(TkTiktokAuthService.class);
-        ReflectionTestUtils.setField(callback, "dualTest", flow);
         ReflectionTestUtils.setField(callback, "authService", normal);
-        Status r = pc.start(new MockHttpServletResponse()).getData();
-        MockHttpServletResponse first = new MockHttpServletResponse();
-        assertTrue(pc.phone(new MockHttpServletResponse()).contains("location.hash"));
-        pc.begin(URI.create(r.getQrUrl()).getFragment(), first);
-        assertEquals(303, first.getStatus());
-        String cookie = first.getHeader("Set-Cookie");
-        assertTrue(cookie.contains("Secure") && cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"));
-        String browser = cookie.split(";")[0].split("=")[1];
-        MockHttpServletResponse second = new MockHttpServletResponse();
-        callback.callback("app-b", field(first.getHeader("Location"), "state"), null, null, browser, second);
-        assertEquals(303, second.getStatus());
-        MockHttpServletResponse last = new MockHttpServletResponse();
-        String page = callback.callback("app-a", field(second.getHeader("Location"), "state"), null, null, browser, last);
-        assertTrue(page.contains("两次授权已完成"));
-        assertTrue(last.getHeader("Set-Cookie").contains("Max-Age=0"));
-        verifyNoInteractions(normal);
         when(normal.handleCallback("code", "normal", null, null)).thenReturn(TkTiktokAuthCallbackResult.of(true, "ok"));
-        assertTrue(callback.callback("code", "normal", null, null, null, new MockHttpServletResponse()).contains("TK_TIKTOK_AUTH_RESULT"));
+        assertTrue(callback.callback("code", "normal", null, null).contains("TK_TIKTOK_AUTH_RESULT"));
     }
 }

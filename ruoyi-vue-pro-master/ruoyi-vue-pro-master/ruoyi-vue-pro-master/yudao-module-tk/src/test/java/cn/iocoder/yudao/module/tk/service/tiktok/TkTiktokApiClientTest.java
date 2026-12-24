@@ -21,11 +21,42 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TkTiktokApiClientTest {
+
+    @Test
+    void dualQrFormsUseSeparateKeysAndScopesWithoutChangingRegularQr() throws Exception {
+        TkApiKeyConfigService config = mock(TkApiKeyConfigService.class);
+        when(config.getValue("TIKTOK", "client-key")).thenReturn("key-a");
+        when(config.getValue("TIKTOK_B", "client-key")).thenReturn("key-b");
+        when(config.getValueOrDefault(eq("TIKTOK"), eq("default-scopes"), anyString())).thenReturn("legacy.scope");
+        TkTiktokMediaTransfer transfer = mock(TkTiktokMediaTransfer.class);
+        String endpoint = "https://open.tiktokapis.com/v2/oauth/get_qrcode/";
+        String form = "application/x-www-form-urlencoded";
+        when(transfer.post(eq(endpoint), isNull(), eq(form), anyString()))
+                .thenReturn(new TkTiktokMediaTransfer.ApiResponse(200, "application/json", "{}"));
+        TkTiktokApiClient a = new TkTiktokApiClient(transfer);
+        ReflectionTestUtils.setField(a, "configService", config);
+        a.forChannel("B").createQrCode("first", "user.info.basic,video.publish,video.upload");
+        a.createQrCode("second", "user.info.basic,video.list");
+        a.createQrCode("regular");
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(transfer, times(3)).post(eq(endpoint), isNull(), eq(form), body.capture());
+        String[] expected = {"client_key=key-b&scope=user.info.basic%2Cvideo.publish%2Cvideo.upload&state=first",
+                "client_key=key-a&scope=user.info.basic%2Cvideo.list&state=second",
+                "client_key=key-a&scope=legacy.scope&state=regular"};
+        for (int i = 0; i < expected.length; i++) {
+            String[] fields = body.getAllValues().get(i).split("&");
+            Arrays.sort(fields);
+            assertEquals(expected[i], String.join("&", fields));
+        }
+    }
 
     @Test
     void secondChannelDoesNotMutateLegacyCredentials() {

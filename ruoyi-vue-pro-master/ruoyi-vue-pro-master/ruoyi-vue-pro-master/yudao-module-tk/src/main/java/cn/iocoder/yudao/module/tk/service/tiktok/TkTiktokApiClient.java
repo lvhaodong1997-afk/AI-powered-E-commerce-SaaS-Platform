@@ -171,9 +171,13 @@ public class TkTiktokApiClient {
     }
 
     public JsonNode createQrCode(String state) {
+        return createQrCode(state, getDefaultScopes());
+    }
+
+    JsonNode createQrCode(String state, String scopes) {
         Map<String, Object> form = new HashMap<>();
         form.put("client_key", getClientKey());
-        form.put("scope", getDefaultScopes());
+        form.put("scope", scopes);
         form.put("state", state);
         return postForm(QR_CODE_URL, form);
     }

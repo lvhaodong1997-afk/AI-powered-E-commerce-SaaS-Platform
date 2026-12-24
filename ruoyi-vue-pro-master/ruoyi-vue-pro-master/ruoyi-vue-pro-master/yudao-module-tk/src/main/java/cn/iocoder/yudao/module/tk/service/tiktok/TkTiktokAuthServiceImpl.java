@@ -419,7 +419,7 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         return respVO;
     }
 
-    private String applyClientTicket(String qrcodeUrl, String clientTicket) {
+    static String applyClientTicket(String qrcodeUrl, String clientTicket) {
         String encodedTicket = encode(clientTicket);
         int index = qrcodeUrl.indexOf("client_ticket=");
         if (index < 0) {
@@ -549,7 +549,7 @@ public class TkTiktokAuthServiceImpl implements TkTiktokAuthService {
         return body.length() > 240 ? body.substring(0, 240) : body;
     }
 
-    private String encode(String value) {
+    private static String encode(String value) {
         return URLEncoder.encode(StrUtil.blankToDefault(value, ""), StandardCharsets.UTF_8);
     }
 
