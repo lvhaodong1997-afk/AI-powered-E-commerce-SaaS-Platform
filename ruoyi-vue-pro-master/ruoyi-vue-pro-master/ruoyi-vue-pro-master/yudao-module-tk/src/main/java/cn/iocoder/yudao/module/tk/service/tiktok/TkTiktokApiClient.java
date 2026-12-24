@@ -217,6 +217,10 @@ public class TkTiktokApiClient {
                 maxDuration, null);
     }
 
+    UserInfo queryBasicIdentity(String accessToken) {
+        return parseUserInfo(getJson(USER_INFO_URL + "?fields=open_id,display_name", accessToken, "user_info"));
+    }
+
     public UserInfo queryUserInfo(String accessToken) {
         if (StrUtil.isBlank(accessToken)) {
             return new UserInfo(false, "账号缺少 Access Token", null, null, null, null, null,

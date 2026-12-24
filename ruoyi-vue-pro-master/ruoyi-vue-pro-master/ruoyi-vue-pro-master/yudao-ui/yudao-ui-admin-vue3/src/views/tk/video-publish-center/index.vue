@@ -96,6 +96,7 @@
           <el-button type="success" plain @click="startQrAuth" v-hasPermi="['tk:tiktok-account:authorize']">
             <Icon icon="ep:full-screen" class="mr-5px" /> 二维码授权
           </el-button>
+          <TiktokDualTest v-if="activeTab === 'accounts' && hasPermission(['tk:tiktok-account:authorize'])" />
           <el-button type="warning" plain @click="startBusinessAuth" v-hasPermi="['tk:tiktok-account:authorize']">
             <Icon icon="ep:briefcase" class="mr-5px" /> 商务发布授权
           </el-button>
@@ -838,6 +839,7 @@
 <script setup lang="ts">
 import MetaPublishPanel from './components/MetaPublishPanel.vue'
 import TiktokShopWorkspace from './components/TiktokShopWorkspace.vue'
+import TiktokDualTest from './components/TiktokDualTest.vue'
 import TiktokOnePublishPanel from './components/TiktokOnePublishPanel.vue'
 import { shopStartup } from './components/tiktokShopBehavior'
 import { hasPermission } from '@/directives/permission/hasPermi'
