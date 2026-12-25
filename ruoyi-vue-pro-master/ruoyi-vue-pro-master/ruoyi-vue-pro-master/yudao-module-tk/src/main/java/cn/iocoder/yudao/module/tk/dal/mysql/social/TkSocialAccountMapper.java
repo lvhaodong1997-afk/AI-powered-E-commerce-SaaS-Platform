@@ -11,6 +11,12 @@ import java.util.List;
 
 @Mapper
 public interface TkSocialAccountMapper extends BaseMapperX<TkSocialAccountDO> {
+    @Select("SELECT id,tenant_id,company_id,creator,platform,external_account_id,scopes,last_auth_time,status "
+            + "FROM tk_social_account WHERE platform='youtube' AND account_type='YOUTUBE_CHANNEL' "
+            + "AND status='AUTHORIZED' AND deleted=0 AND id>#{after} ORDER BY id LIMIT 100")
+    @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine="true")
+    List<TkSocialAccountDO> youtubeSyncCandidates(@Param("after") long after);
+
     default TkSocialAccountDO findExternal(Long tenant,String platform,String externalId) {
         return selectOne(new LambdaQueryWrapperX<TkSocialAccountDO>()
                 .eq(TkSocialAccountDO::getTenantId,tenant).eq(TkSocialAccountDO::getPlatform,platform)

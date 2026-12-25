@@ -52,16 +52,25 @@ public class TkChannelAccountService {
     }
 
     public Map<String, String> redirect(String channel) {
-        return redirect(channel, null);
+        return redirect(channel, null, null);
     }
 
     Map<String, String> authorizeComments(Long accountId) {
-        TkSocialAccountDO account = owned(TkChannelProperties.YOUTUBE, Objects.requireNonNull(accountId));
-        if ("DELETED".equals(account.getStatus())) throw new IllegalArgumentException("频道已解绑");
-        return redirect(TkChannelProperties.YOUTUBE, accountId);
+        return redirect(TkChannelProperties.YOUTUBE, Objects.requireNonNull(accountId), "comments");
     }
 
-    private Map<String, String> redirect(String channel, Long commentsAccountId) {
+    public Map<String, String> authorizeAnalytics(Long accountId) {
+        return redirect(TkChannelProperties.YOUTUBE, Objects.requireNonNull(accountId), "analytics");
+    }
+
+    private Map<String, String> redirect(String channel, Long accountId, String purpose) {
+        String extra = "";
+        if (accountId != null) {
+            TkSocialAccountDO account = owned(channel, accountId);
+            if ("DELETED".equals(account.getStatus())) throw new IllegalArgumentException("频道已解绑");
+            if ("comments".equals(purpose) || TkChannelOAuthClient.commentsGranted(account.getScopes())) extra += " " + TkChannelOAuthClient.COMMENTS;
+            if ("analytics".equals(purpose) || TkChannelOAuthClient.analyticsGranted(account.getScopes())) extra += " " + TkChannelOAuthClient.ANALYTICS;
+        }
         TkChannelProperties.Credentials cfg = properties.require(channel);
         cipher.validateKey();
         TkUserScope user = owner();
@@ -76,10 +85,10 @@ public class TkChannelAccountService {
         session.setStatus("PENDING");
         session.setExpireTime(LocalDateTime.now().plusMinutes(10));
         // Bind an optional consent upgrade to its original account inside the encrypted PKCE session.
-        String payload = commentsAccountId == null ? verifier : "comments:" + commentsAccountId + ":" + verifier;
+        String payload = accountId == null ? verifier : purpose + ":" + accountId + ":" + verifier;
         session.setPayloadCiphertext(cipher.encrypt(payload, TkSocialAuthService.sessionContext(session)));
-        String url = commentsAccountId == null ? oauth.authorization(channel, cfg, state, verifier)
-                : oauth.authorization(channel, cfg, state, verifier, " " + TkChannelOAuthClient.COMMENTS);
+        String url = accountId == null ? oauth.authorization(channel, cfg, state, verifier)
+                : oauth.authorization(channel, cfg, state, verifier, extra);
         sessions.insert(session);
         return TkChannelOAuthClient.params("authorizeUrl", url, "sessionId", session.getSessionId());
     }
@@ -135,7 +144,8 @@ public class TkChannelAccountService {
                 stage = "DECRYPT_VERIFIER";
                 String payload = cipher.decrypt(session.getPayloadCiphertext(), TkSocialAuthService.sessionContext(session));
                 boolean youtube = TkChannelProperties.YOUTUBE.equals(channel);
-                String[] upgrade = youtube && payload.startsWith("comments:") ? payload.split(":", 3) : null;
+                boolean analytics = youtube && payload.startsWith("analytics:");
+                String[] upgrade = youtube && (analytics || payload.startsWith("comments:")) ? payload.split(":", 3) : null;
                 Long expectedAccount = upgrade == null ? null : Long.valueOf(upgrade[1]);
                 String verifier = upgrade == null ? payload : upgrade[2];
                 stage = "EXCHANGE_TOKEN";
@@ -146,7 +156,8 @@ public class TkChannelAccountService {
                 String external = required(profile, "id");
                 if (!external.matches("[A-Za-z0-9_-]{1,128}")) throw new IllegalArgumentException();
                 String granted = token.path("scope").asText("");
-                if (youtube && ((expectedAccount != null && !TkChannelOAuthClient.commentsGranted(granted))
+                if (youtube && ((expectedAccount != null && !(analytics ? TkChannelOAuthClient.analyticsGranted(granted)
+                        : TkChannelOAuthClient.commentsGranted(granted)))
                         || (token.hasNonNull("scope") && !TkChannelOAuthClient.publishingGranted(granted)))) {
                     throw new IllegalArgumentException("Missing YouTube permission");
                 }
@@ -181,6 +192,9 @@ public class TkChannelAccountService {
                         if (expectedAccount != null && ("DELETED".equals(account.getStatus()) || !external.equals(account.getExternalAccountId())
                                 || !session.getCreator().equals(account.getCreator()) || !session.getCompanyId().equals(account.getCompanyId())))
                             throw new IllegalArgumentException("Channel changed");
+                        if (expectedAccount != null && ((TkChannelOAuthClient.commentsGranted(account.getScopes()) && !TkChannelOAuthClient.commentsGranted(granted))
+                                || (TkChannelOAuthClient.analyticsGranted(account.getScopes()) && !TkChannelOAuthClient.analyticsGranted(granted))))
+                            throw new IllegalArgumentException("Missing existing channel permission");
                     }
                     boolean x = TkChannelProperties.X.equals(channel);
                     account.setAccountType(x ? "X_USER" : "YOUTUBE_CHANNEL");
@@ -264,6 +278,14 @@ public class TkChannelAccountService {
     }
 
     public String token(TkSocialAccountDO requested) {
+        return token(requested, true);
+    }
+
+    String statisticsToken(TkSocialAccountDO requested) {
+        return token(requested, false);
+    }
+
+    private String token(TkSocialAccountDO requested, boolean markInvalid) {
         if (TenantContextHolder.isIgnore() || !Objects.equals(requested.getTenantId(), TenantContextHolder.getTenantId()))
             throw new IllegalStateException("Invalid tenant context");
         TkChannelProperties.Credentials cfg = properties.require(requested.getPlatform());
@@ -271,10 +293,14 @@ public class TkChannelAccountService {
         String access = new TransactionTemplate(transactions).execute(status -> {
             TkSocialAccountDO account = lock(requested.getId(), requested.getTenantId());
             if (account == null || !"AUTHORIZED".equals(account.getStatus())) return null;
+            if (!markInvalid && (!TkChannelProperties.YOUTUBE.equals(account.getPlatform())
+                    || !Objects.equals(requested.getCompanyId(), account.getCompanyId()) || !Objects.equals(requested.getCreator(), account.getCreator())
+                    || !Objects.equals(requested.getExternalAccountId(), account.getExternalAccountId())
+                    || !Objects.equals(requested.getLastAuthTime(), account.getLastAuthTime()))) return null;
             if (TkChannelProperties.YOUTUBE.equals(account.getPlatform())) requested.setScopes(account.getScopes());
             JsonNode current;
             try { current = TkChannelHttp.JSON.readTree(cipher.decrypt(account.getAccessTokenCiphertext(), context(account))); }
-            catch (Exception ex) { markReauth(account); return null; }
+            catch (Exception ex) { if (markInvalid) markReauth(account); return null; }
             if (account.getTokenExpiresAt() != null && account.getTokenExpiresAt().isAfter(LocalDateTime.now().plusMinutes(2)))
                 return required(current, "access");
             try {
@@ -291,7 +317,8 @@ public class TkChannelAccountService {
                 return replacement;
             } catch (TkSocialPlatformException ex) {
                 if (ex.isRetryable()) throw ex;
-                markReauth(account); return null;
+                if (markInvalid) markReauth(account);
+                return null;
             }
         });
         if (access == null) throw TkChannelHttp.failure(401, false);

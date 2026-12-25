@@ -1,0 +1,23 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { parse, compileScript } = require('vue/compiler-sfc')
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
+const view = name => 'src/views/tk/channel-publish/' + name + '.vue'
+for (const name of ['YouTubeSubscribers', 'ChannelPublishWorkspace']) {
+  const filename = view(name)
+  const { descriptor, errors } = parse(read(filename), { filename })
+  assert.deepEqual(errors, [])
+  compileScript(descriptor, { id: name, inlineTemplate: true })
+}
+const page = read(view('ChannelPublishWorkspace'))
+const panel = read(view('YouTubeSubscribers'))
+assert.match(page, /isYoutube && enabled && selectedAccount\?\.status === 'AUTHORIZED'/)
+assert.match(page, /youtubeSubscribers\(analyticsId\)\.authorize\(\)/)
+assert.match(panel, /totals\.hidden \? '已隐藏'/)
+assert.match(panel, /visibleDays\.value\.filter\(hasData\)/)
+assert.match(panel, /if \(!valid\.value\.length\) return null/)
+assert.match(panel, /d\.gained \?\? null/)
+assert.match(panel, /d\.lost \?\? null/)
+assert.doesNotMatch(panel, /localStorage|sessionStorage|v-html/)
+assert.match(read('public/privacy-policy.html'), /yt-analytics\.readonly[\s\S]*subscriptions gained and lost/)

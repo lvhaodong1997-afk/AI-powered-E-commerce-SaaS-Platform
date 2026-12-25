@@ -20,6 +20,11 @@ class TkChannelOAuthClient {
     private static final String X_SCOPE = "tweet.read tweet.write users.read media.write offline.access";
     private static final String YT_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
     static final String COMMENTS = "https://www.googleapis.com/auth/youtube.force-ssl";
+    static final String ANALYTICS = "https://www.googleapis.com/auth/yt-analytics.readonly";
+
+    static boolean analyticsGranted(String scopes) {
+        return scopes != null && Arrays.asList(scopes.split("\\s+")).contains(ANALYTICS);
+    }
 
     static boolean commentsGranted(String scopes) {
         return scopes != null && Arrays.asList(scopes.split("\\s+")).contains(COMMENTS);

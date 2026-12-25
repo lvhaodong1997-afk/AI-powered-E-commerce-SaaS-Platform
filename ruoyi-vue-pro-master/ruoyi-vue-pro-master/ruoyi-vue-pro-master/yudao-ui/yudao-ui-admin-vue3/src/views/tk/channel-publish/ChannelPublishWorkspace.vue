@@ -24,6 +24,9 @@
             <el-button v-if="selectedAccount && canAuthorize" @click="disconnect">解绑</el-button>
           </div>
         </el-form-item>
+        <YouTubeSubscribers v-if="isYoutube && enabled && selectedAccount?.status === 'AUTHORIZED'"
+          :key="`${form.accountId}:${authVersion}`" :id="form.accountId" :can-authorize="canAuthorize" :authorizing="authorizing"
+          @authorize="authorizeAnalytics" />
         <el-form-item v-if="photoUpload" label="发布类型">
           <el-radio-group v-model="mode" :disabled="uploading || uploadingPhotos">
             <el-radio-button value="video">视频</el-radio-button>
@@ -128,7 +131,7 @@
         <el-table-column label="创建时间" min-width="160">
           <template #default="{ row }">{{ row.createTime ? formatDate(new Date(row.createTime)) : '—' }}</template>
         </el-table-column>
-        <el-table-column label="操作" :min-width="isYoutube ? 190 : 110" :fixed="isYoutube ? 'right' : false">
+        <el-table-column label="操作" :min-width="isYoutube ? 270 : 110" :fixed="isYoutube ? 'right' : false">
           <template #default="{ row }">
             <el-link v-if="row.url" :href="row.url" target="_blank" rel="noopener noreferrer" type="primary">查看发布</el-link>
             <el-button v-else-if="row.status === 'REAUTH_REQUIRED' && canPublish && enabled" link type="primary" :loading="resuming === row.id" @click="resume(row.id)">继续发布</el-button>
@@ -136,10 +139,19 @@
             <el-button v-if="isYoutube && row.youtubeVideoId && enabled" class="manage-comments" type="primary" link @click="commentRecord = row">
               <Icon icon="ep:chat-dot-round" class="mr-1" />评论管理
             </el-button>
+            <el-button v-if="isYoutube && row.youtubeVideoId && enabled" link type="primary" @click="subscriberRecord = row">
+              <Icon icon="ep:trend-charts" class="mr-1" />涨粉
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
       <Pagination v-if="total" :total="total" v-model:page="query.pageNo" v-model:limit="query.pageSize" @pagination="loadHistory" />
+      <el-dialog v-if="isYoutube && subscriberRecord" :model-value="true" title="视频订阅变化" width="min(660px, 94vw)" append-to-body
+        @close="subscriberRecord = undefined">
+        <p class="selected-title">{{ subscriberRecord.accountName }} · {{ subscriberRecord.title }}</p>
+        <YouTubeSubscribers :key="`${subscriberRecord.id}:${authVersion}`" :id="subscriberRecord.id" video
+          :can-authorize="canAuthorize" :authorizing="authorizing" @authorize="authorizeAnalytics" />
+      </el-dialog>
       <YouTubeCommentDrawer v-if="isYoutube && commentRecord" :key="commentRecord.id" ref="drawer" :record="commentRecord"
         :can-write="canPublish" :can-authorize="canAuthorize" :authorizing="authorizing"
         @authorize="authorizeComments" @close="commentRecord = undefined" />
@@ -157,14 +169,18 @@ import { getVisitTenantId } from '@/utils/auth'
 import { formatDate } from '@/utils/formatTime'
 import { channelApi, youtubeComments, type Channel, type ChannelAccount, type ChannelRecord, type ChannelSubmission, type ChannelVideoUpload } from '@/api/tk/channelPublish'
 import { uploadSocialVideoToOss } from '@/api/tk/socialPublish'
+import { youtubeSubscribers } from '@/api/tk/channelPublish'
 import type { TkGenerationTaskVO } from '@/api/tk/generation'
 import MetaGeneratedPicker from '../video-publish-center/components/MetaGeneratedPicker.vue'
 
 const props = defineProps<{ channel: Channel }>()
 const YouTubeCommentDrawer = defineAsyncComponent(() => import('./YouTubeCommentDrawer.vue'))
+const YouTubeSubscribers = defineAsyncComponent(() => import('./YouTubeSubscribers.vue'))
+const subscriberRecord = ref<ChannelRecord>()
+const authVersion = ref(0)
 const commentRecord = ref<ChannelRecord>()
 const drawer = ref<{ reload: () => Promise<void> }>()
-onDeactivated(() => { commentRecord.value = undefined })
+onDeactivated(() => { commentRecord.value = undefined; subscriberRecord.value = undefined })
 const api = channelApi(props.channel)
 const isYoutube = props.channel === 'youtube'
 const label = isYoutube ? 'YouTube' : 'X'
@@ -341,12 +357,17 @@ function authorizeComments() {
   if (needsTenant.value || !commentRecord.value || authorizing.value || !canPublish.value || !canAuthorize.value) return
   return beginAuthorization(window.open('about:blank', '_blank', 'popup,width=560,height=720'), commentRecord.value.id)
 }
-async function beginAuthorization(popup: Window | null, recordId?: string) {
+function authorizeAnalytics(accountId: string) {
+  if (needsTenant.value || !canAuthorize.value || authorizing.value || !accountId) return
+  return beginAuthorization(window.open('about:blank', '_blank', 'popup,width=560,height=720'), undefined, accountId)
+}
+async function beginAuthorization(popup: Window | null, recordId?: string, analyticsId?: string) {
   if (!popup) { ElMessage.warning('请允许弹出授权窗口'); return }
   popup.opener = null
   authorizing.value = true
   try {
-    const session = await (recordId ? youtubeComments(recordId).authorize() : api.authorize())
+    const session = await (analyticsId ? youtubeSubscribers(analyticsId).authorize()
+      : recordId ? youtubeComments(recordId).authorize() : api.authorize())
     if (stopped) { popup.close(); return }
     popup.location.replace(session.authorizeUrl)
     const started = Date.now()
@@ -361,8 +382,9 @@ async function beginAuthorization(popup: Window | null, recordId?: string) {
         endAuthorization()
         if (status === 'SUCCESS') {
           if (recordId && commentRecord.value?.id === recordId) await drawer.value?.reload()
-          await loadAccounts(); ElMessage.success('授权成功')
-        } else ElMessage.warning(recordId ? '评论授权未完成，请选择原频道并允许评论管理。原绑定未更改。' : '授权未完成，请重新绑定')
+          await loadAccounts(); authVersion.value++; ElMessage.success('授权成功')
+        } else ElMessage.warning(analyticsId ? '分析授权未完成，请选择原频道并允许读取分析数据。原绑定未更改。'
+          : recordId ? '评论授权未完成，请选择原频道并允许评论管理。原绑定未更改。' : '授权未完成，请重新绑定')
       } catch { endAuthorization() }
       finally { pollBusy = false }
     }, 2500)

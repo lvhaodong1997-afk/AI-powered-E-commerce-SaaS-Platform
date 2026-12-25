@@ -3,6 +3,22 @@ import type { SocialVideoUploadSession } from '@/api/tk/socialPublish'
 
 export type Channel = 'x' | 'youtube'
 export interface ChannelAccount { id: string; name: string; username?: string; status: string }
+export interface SubscriberDay { day: string; gained?: number; lost?: number }
+export interface SubscriberSnapshot {
+  accountId?: string
+  state: string
+  syncedAt?: string
+  throttled?: boolean
+  totals?: { hidden: boolean; subscriberCount?: string; viewCount?: string; videoCount?: string }
+  report?: { state: string; days?: SubscriberDay[] }
+}
+export function youtubeSubscribers(id: string, video = false) {
+  const base = `/tk/channel-publish/youtube/${video ? 'history' : 'accounts'}/${id}/subscribers`
+  return {
+    read: (refresh: boolean) => request.post<SubscriberSnapshot>({ url: base, params: { refresh }, timeout: 130000 }),
+    authorize: () => request.post<{ authorizeUrl: string; sessionId: string }>({ url: base + '/authorize' })
+  }
+}
 export interface ChannelRecord {
   id: string
   title: string
