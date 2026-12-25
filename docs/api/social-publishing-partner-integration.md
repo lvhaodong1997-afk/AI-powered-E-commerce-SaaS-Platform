@@ -74,6 +74,10 @@ C 方后端创建授权会话 → 用户浏览器登录并授权 → C 方后端
 | `GET /connections` | 无请求体 | 查询当前工作区的连接；仅用 `AUTHORIZED` 连接发起发布。 |
 | `DELETE /connections/{connectionId}` | 无请求体 | 解除当前绑定，不删除已经发布的作品。 |
 | `POST /connections/{connectionId}/profile/refresh` | 仅 YouTube，无请求体 | 更新频道资料。 |
+| `GET /connections/{connectionId}/subscribers` | YouTube，`youtube.auth` | 读取 `totals`、`syncedAt` 和 `report`。隐藏、未授权或延迟数据不可填零。 |
+| `POST /connections/{connectionId}/subscribers/refresh` | YouTube，`youtube.auth`，无请求体 | 手动刷新；默认约 6 小时同步，`throttled` 表示限频。 |
+| `POST /connections/{connectionId}/analytics/authorize` | YouTube，`youtube.auth`，无请求体 | `report.state=AUTH_REQUIRED` 时由原绑定人主动开启分析，按原授权会话轮询，必须选择同一频道。 |
+| `GET /publish/tasks/{taskId}/subscribers` | YouTube，`youtube.publish` | 成功作品近 30 天每日新增、流失，详见 [订阅指标口径](youtube-publishing.md)。 |
 
 A 方负责平台 OAuth 回调。C 方不需要提供 Google 或 Meta redirect URI，也不要在 C 方调用平台回调接口。
 

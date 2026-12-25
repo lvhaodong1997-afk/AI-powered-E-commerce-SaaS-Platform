@@ -49,6 +49,18 @@ const defaults = {
   clientId: 'fixture', clientSecret: 'fixture-secret', platform: 'youtube',
   connectionId: 'ytconn_example', mediaId: 'media_example', taskId: 'yttask_example', idempotencyKey: 'logical-task'
 }
+
+test('subscriber operations match signed Postman paths and keep writes opt-in', async () => {
+  for (const name of ['11a', '11b', '11c', '11d']) {
+    const sent = await simulate(name)
+    const path = sent.url.pathname.replace('ytconn_example', '{connectionId}').replace('yttask_example', '{taskId}')
+    const op = partnerSpec.paths[path][sent.method.toLowerCase()]
+    assert.equal(op['x-required-permission'], name === '11d' ? 'youtube.publish' : 'youtube.auth')
+    assert.deepEqual(op.security, [hmac])
+    if (sent.method === 'POST') assert.equal(sent.skipped, true)
+    else verifySignature(sent)
+  }
+})
 const nativeRequire = createRequire(import.meta.url)
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
 const script = new AsyncFunction('pm', 'crypto', 'require', 'console',

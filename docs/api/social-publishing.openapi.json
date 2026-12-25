@@ -2292,6 +2292,260 @@
         }
       }
     },
+    "/admin-api/tk/open/v1/youtube/connections/{connectionId}/subscribers": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/YouTubeInsightWorkspace"
+        },
+        {
+          "name": "connectionId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getYouTubeChannelSubscribers",
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询频道总量与订阅变化",
+        "description": "按太平洋时间统计至昨天。频道总量约每 6 小时同步；作品不含总量。缺失值与隐藏值不是零。分析需额外授权。",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.auth",
+        "responses": {
+          "200": {
+            "description": "查询结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/YouTubeInsightEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/YouTubeSubscriberSnapshot"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/YouTubeInsightError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/connections/{connectionId}/subscribers/refresh": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/YouTubeInsightWorkspace"
+        },
+        {
+          "name": "connectionId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "refreshYouTubeChannelSubscribers",
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "手动同步频道订阅",
+        "description": "按太平洋时间统计至昨天。频道总量约每 6 小时同步；作品不含总量。缺失值与隐藏值不是零。分析需额外授权。",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.auth",
+        "responses": {
+          "200": {
+            "description": "查询结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/YouTubeInsightEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/YouTubeSubscriberSnapshot"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/YouTubeInsightError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/connections/{connectionId}/analytics/authorize": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/YouTubeInsightWorkspace"
+        },
+        {
+          "name": "connectionId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "authorizeYouTubeAnalytics",
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "为原频道申请分析权限",
+        "description": "仅主动补授权。打开 launchUrl，选择同一频道，轮询原会话接口。",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.auth",
+        "responses": {
+          "200": {
+            "description": "查询结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/YouTubeInsightEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "authSessionId": {
+                              "type": "string"
+                            },
+                            "launchUrl": {
+                              "type": "string",
+                              "format": "uri"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "PENDING"
+                              ]
+                            },
+                            "expireTime": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "authSessionId",
+                            "launchUrl",
+                            "status"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/YouTubeInsightError"
+          }
+        }
+      }
+    },
+    "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/subscribers": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/YouTubeInsightWorkspace"
+        },
+        {
+          "$ref": "#/components/parameters/YouTubeInsightTask"
+        }
+      ],
+      "get": {
+        "operationId": "getYouTubeTaskSubscribers",
+        "tags": [
+          "YouTube OpenAPI"
+        ],
+        "summary": "查询成功作品带来的订阅变化",
+        "description": "按太平洋时间统计至昨天。频道总量约每 6 小时同步；作品不含总量。缺失值与隐藏值不是零。分析需额外授权。",
+        "security": [
+          {
+            "TkClientId": [],
+            "TkTimestamp": [],
+            "TkNonce": [],
+            "TkSignature": []
+          }
+        ],
+        "x-required-permission": "youtube.publish",
+        "responses": {
+          "200": {
+            "description": "查询结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/YouTubeInsightEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/YouTubeSubscriberSnapshot"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/YouTubeInsightError"
+          }
+        }
+      }
+    },
     "/admin-api/tk/open/v1/youtube/publish/tasks/{taskId}/video": {
       "parameters": [
         {
@@ -2937,6 +3191,108 @@
             "nullable": true
           }
         }
+      },
+      "YouTubeSubscriberSnapshot": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "UNAVAILABLE",
+              "NOT_PERMITTED",
+              "REAUTH_REQUIRED",
+              "SYNCING"
+            ]
+          },
+          "throttled": {
+            "type": "boolean"
+          },
+          "syncedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "hidden": {
+                "type": "boolean"
+              },
+              "subscriberCount": {
+                "type": "string",
+                "pattern": "^[0-9]{1,20}$"
+              },
+              "viewCount": {
+                "type": "string",
+                "pattern": "^[0-9]{1,20}$"
+              },
+              "videoCount": {
+                "type": "string",
+                "pattern": "^[0-9]{1,20}$"
+              }
+            },
+            "required": [
+              "hidden"
+            ]
+          },
+          "report": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "OK",
+                  "AUTH_REQUIRED",
+                  "EMPTY",
+                  "REAUTH_REQUIRED",
+                  "UNAVAILABLE",
+                  "NOT_PERMITTED"
+                ]
+              },
+              "end": {
+                "type": "string",
+                "format": "date"
+              },
+              "days": {
+                "type": "array",
+                "minItems": 30,
+                "maxItems": 30,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "gained": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "lost": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "day"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "state"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ]
       },
       "YouTubeVideoSnapshot": {
         "type": "object",

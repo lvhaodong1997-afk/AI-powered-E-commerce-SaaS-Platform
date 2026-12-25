@@ -86,4 +86,19 @@ OSS 模式：向 `uploadUrl` 发送 multipart 表单，依次放入 `key=objectK
 
 业务成功时按 `data.state` 处理：`AVAILABLE` 表示有数据，`EMPTY` 表示报表或评论无数据，`NOT_PERMITTED` 表示平台未授权，`UNAVAILABLE` 表示作品或数据不可用。`YOUTUBE_VIDEO_NOT_READY` 表示任务还没有可查询的作品；`YOUTUBE_INSIGHT_FILTER_INVALID` 表示过滤参数不合法。过滤参数与 `workspaceId` 一起签名。
 
-分析和评论各自依赖 OAuth 审核与频道授权。审核和隐私页面发布后，再按需启用 `TK_YOUTUBE_ANALYTICS_CONSENT_ENABLED` (`yt-analytics.readonly`) 和 `TK_YOUTUBE_COMMENTS_CONSENT_ENABLED` (`youtube.force-ssl`) 并让用户重新授权同一频道。默认不请求新权限。缺少数据或权限不更改已有任务状态，也不会提交或重试作品。
+分析和评论各自依赖 OAuth 审核与频道授权。普通授权是否附加分析、评论权限分别由 `TK_YOUTUBE_ANALYTICS_CONSENT_ENABLED` 和 `TK_YOUTUBE_COMMENTS_CONSENT_ENABLED` 控制，默认不请求。缺少数据或权限不更改已有任务状态，也不会提交或重试作品。
+
+## 频道订阅与作品带来的订阅
+
+以下路径均须 HMAC 签名，查询串必须包含 `?workspaceId=<小写 UUID>`，两个 POST 均使用空请求体。
+
+| 接口 | 权限 | 用法 |
+| --- | --- | --- |
+| `GET /connections/{connectionId}/subscribers` | `youtube.auth` | 当前已授权频道的订阅、总观看、公开视频数及每日变化，正常约 6 小时自动同步。 |
+| `POST /connections/{connectionId}/subscribers/refresh` | `youtube.auth` | 手动同步；短时间重复刷新可返回旧值和 `throttled=true`，不要循环调用。 |
+| `POST /connections/{connectionId}/analytics/authorize` | `youtube.auth` | 仅用户主动选择补授权时调用。打开返回的 `launchUrl`，按原会话接口轮询 `authSessionId`。必须选择原频道并授予 `yt-analytics.readonly` 且保留发布和已授予的评论权限；不新增连接。 |
+| `GET /publish/tasks/{taskId}/subscribers` | `youtube.publish` | 只接受同工作区成功任务，按视频筛选近 30 天报表，不含频道总量。 |
+
+`data.state=OK` 后分别判断各字段。`totals.subscriberCount`、`viewCount`、`videoCount` 为十进制字符串，按平台返回精度展示；`hidden=true` 不提供订阅数。`syncedAt` 为 UTC 同步时间，不是统计截止日。`SYNCING` 稍后再查，`REAUTH_REQUIRED` 需重新授权，`NOT_PERMITTED` 或 `UNAVAILABLE` 不是零。
+
+`report.state=AUTH_REQUIRED` 表示需单独授权分析，仍可展示已有总量；`EMPTY` 表示无可用行。`report.state=OK` 时 `days` 按太平洋日期升序至 `end`（昨天），格式为 `{"day":"2026-12-01","gained":3,"lost":1}`。净增为新增减流失，昨天、近 7 天、近 30 天分别取末尾 1、7、30 行。只有 `day` 的行表示延迟或缺失，区间未齐不能作为完整合计，缺失值均不可填零。

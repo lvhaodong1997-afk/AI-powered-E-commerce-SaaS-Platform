@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubeAccess;
 import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubeAuthService;
 import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubePublishService;
 import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubeInsightsService;
+import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubeSubscriberService;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import cn.iocoder.yudao.module.tk.service.open.youtube.TkOpenYouTubeMediaService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +29,31 @@ public class TkOpenYouTubeController {
     private final TkOpenYouTubeMediaService media;
     private final TkOpenYouTubePublishService publish;
     private final TkOpenYouTubeInsightsService insights;
+    private final TkOpenYouTubeSubscriberService subscribers;
+
+    @ApiAccessLog(enable = false)
+    @GetMapping("/connections/{connectionId}/subscribers")
+    public TkOpenApiResponse<ObjectNode> subscribers(@PathVariable("connectionId") String id) {
+        return TkOpenApiResponse.success(subscribers.channel(id, false));
+    }
+
+    @ApiAccessLog(enable = false)
+    @PostMapping("/connections/{connectionId}/subscribers/refresh")
+    public TkOpenApiResponse<ObjectNode> refreshSubscribers(@PathVariable("connectionId") String id) {
+        return TkOpenApiResponse.success(subscribers.channel(id, true));
+    }
+
+    @ApiAccessLog(enable = false)
+    @PostMapping("/connections/{connectionId}/analytics/authorize")
+    public TkOpenApiResponse<Map<String, Object>> analytics(@PathVariable("connectionId") String id) {
+        return TkOpenApiResponse.success(auth.analytics(id));
+    }
+
+    @ApiAccessLog(enable = false)
+    @GetMapping("/publish/tasks/{taskId}/subscribers")
+    public TkOpenApiResponse<ObjectNode> videoSubscribers(@PathVariable("taskId") String id) {
+        return TkOpenApiResponse.success(subscribers.video(id));
+    }
 
     @ApiAccessLog(enable = false)
     @GetMapping("/publish/tasks/{taskId}/video")

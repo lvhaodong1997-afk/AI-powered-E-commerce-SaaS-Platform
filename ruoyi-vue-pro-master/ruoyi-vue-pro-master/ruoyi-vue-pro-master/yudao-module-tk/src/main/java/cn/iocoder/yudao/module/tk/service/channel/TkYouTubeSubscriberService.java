@@ -128,7 +128,7 @@ public class TkYouTubeSubscriberService {
         }
     }
 
-    private static String failure(RuntimeException ex) {
+    static String failure(RuntimeException ex) {
         if (ex instanceof TkSocialPlatformException) {
             TkSocialPlatformException error = (TkSocialPlatformException) ex;
             if (error.isReauthRequired()) return "REAUTH_REQUIRED";
@@ -137,7 +137,7 @@ public class TkYouTubeSubscriberService {
         return "UNAVAILABLE";
     }
 
-    private static ObjectNode state(String value) { return JSON.createObjectNode().put("state", value); }
+    static ObjectNode state(String value) { return JSON.createObjectNode().put("state", value); }
 
     @Scheduled(initialDelay = 30000, fixedDelay = 60000)
     public void schedule() {

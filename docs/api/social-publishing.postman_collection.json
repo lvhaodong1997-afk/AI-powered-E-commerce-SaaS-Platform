@@ -89,6 +89,10 @@
     {"name":"09 查询发布任务","request":{"method":"GET","url":"{{baseUrl}}/admin-api/tk/open/v1/{{platform}}/publish/tasks/{{taskId}}?workspaceId={{workspaceId}}","description":"保存平台作品 ID 和可用链接；UNKNOWN 不自动换键重发。"}},
     {"name":"10a YouTube 作品快照","request":{"method":"GET","url":"{{baseUrl}}/admin-api/tk/open/v1/youtube/publish/tasks/{{taskId}}/video?workspaceId={{workspaceId}}"}},
     {"name":"10b YouTube 作品报表","request":{"method":"GET","url":"{{baseUrl}}/admin-api/tk/open/v1/youtube/publish/tasks/{{taskId}}/report?workspaceId={{workspaceId}}&kind=daily&days=28"}},
-    {"name":"10c YouTube 作品评论","request":{"method":"GET","url":"{{baseUrl}}/admin-api/tk/open/v1/youtube/publish/tasks/{{taskId}}/comments?workspaceId={{workspaceId}}"}}
+    {"name":"10c YouTube 作品评论","request":{"method":"GET","url":"{{baseUrl}}/admin-api/tk/open/v1/youtube/publish/tasks/{{taskId}}/comments?workspaceId={{workspaceId}}"}},
+    {"name":"11a YouTube 频道订阅","request":{"method":"GET","url":"{{baseUrl}}/admin-api/tk/open/v1/youtube/connections/{{connectionId}}/subscribers?workspaceId={{workspaceId}}"}},
+    {"name":"11b YouTube 刷新频道订阅","request":{"method":"POST","url":"{{baseUrl}}/admin-api/tk/open/v1/youtube/connections/{{connectionId}}/subscribers/refresh?workspaceId={{workspaceId}}"}},
+    {"name":"11c YouTube 分析补授权","request":{"method":"POST","url":"{{baseUrl}}/admin-api/tk/open/v1/youtube/connections/{{connectionId}}/analytics/authorize?workspaceId={{workspaceId}}"}},
+    {"name":"11d YouTube 作品订阅","request":{"method":"GET","url":"{{baseUrl}}/admin-api/tk/open/v1/youtube/publish/tasks/{{taskId}}/subscribers?workspaceId={{workspaceId}}"}}
   ]
 }

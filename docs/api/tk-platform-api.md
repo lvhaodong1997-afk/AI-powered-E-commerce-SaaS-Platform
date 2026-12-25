@@ -24,7 +24,7 @@ YouTube、Facebook、Instagram 的外部合作方从 [三渠道发布联调指�
 | 能力 | 接口族 | 鉴权方式 | 当前状态 |
 | --- | --- | --- | --- |
 | TikTok 账号授权（浏览器 / 二维码 / 托管页） | `/tk/open/v1/tiktok/auth/**` | HMAC 签名 | 已实现 |
-| YouTube 频道授权、视频上传、发布、查询、安全重试及作品数据 | `/admin-api/tk/open/v1/youtube/**` | HMAC 签名 + 已签名的 `workspaceId` | 报表和评论需另核平台权限，见 [YouTube 接入指南](youtube-publishing.md) |
+| YouTube 频道授权、订阅同步、分析补授权、视频上传、发布、查询、安全重试及作品订阅数据 | `/admin-api/tk/open/v1/youtube/**` | HMAC 签名 + 已签名的 `workspaceId` | 频道总量使用现有只读权限，趋势、作品订阅和评论需另核平台权限，见 [YouTube 接入指南](youtube-publishing.md) |
 | TikTok 商务纯发布、TikTok One 发布并挂载、已有作品关联 | `/admin-api/tk/open/v2/tiktok-business/**` | HMAC 签名，按客户端和连接隔离 | v2 支持 1 GB 视频、64 MiB 分片；OpenAPI 2.9.0 含白名单 OSS 视频登记和直接提交；v1 保留，见 [商务发布接入](tiktok-business-publishing.md) |
 | Facebook Page 文字、单图、Reels；Instagram 专业账号单图、Reels | `/admin-api/tk/open/v1/{facebook,instagram}/**` | HMAC 签名 + 必填 `workspaceId` | 默认关闭，见 [Meta 接入指南](meta-publishing.md) |
 | TikTok 账号连接查询、资料刷新、解绑 | `/tk/open/v1/tiktok/connections/**` | HMAC 签名 | 已实现 |

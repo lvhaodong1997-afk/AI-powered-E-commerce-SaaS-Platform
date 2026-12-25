@@ -90,6 +90,53 @@ class TkOpenYouTubeFlowTest {
     }
 
     @Test
+    void analyticsRequiresOriginalChannelAndDoesNotCreateAConnection() throws Exception {
+        String target = request().getConnectionId();
+        when(access.workspaceId()).thenReturn(WORK_OTHER);
+        assertThrows(TkOpenApiException.class, () -> auth.analytics(target));
+        when(access.workspaceId()).thenReturn(WORK);
+        String grants = TkChannelOAuthClient.COMMENTS + " " + TkChannelOAuthClient.ANALYTICS;
+        when(google.refresh(eq("youtube"), any(), eq("refresh"))).thenReturn(TkChannelHttp.JSON.createObjectNode().put("scope", TkChannelOAuthClient.COMMENTS));
+        when(google.authorization(eq("youtube"), any(), anyString(), anyString(), contains(TkChannelOAuthClient.COMMENTS)))
+                .thenAnswer(i -> "https://accounts.google.com/o/oauth2/v2/auth?state=" + i.getArgument(2));
+        for (int i = 0; i < 3; i++) {
+            Map<String, Object> session = auth.analytics(target);
+            String id = session.get("authSessionId").toString();
+            assertNull(auth.session(id).get("connectionId"));
+            String state = query(auth.launch(id, query(URI.create(session.get("launchUrl").toString()))));
+            when(google.exchange(eq("youtube"), any(), eq("upgrade"), anyString())).thenReturn(TkChannelHttp.JSON.createObjectNode()
+                    .put("access_token", "next").put("refresh_token", "other").put("expires_in", 3600)
+                    .put("scope", i == 1 ? TkChannelOAuthClient.COMMENTS : grants));
+            when(google.account("youtube", "next")).thenReturn(TkChannelHttp.JSON.createObjectNode().put("id", i == 0 ? "wrong" : "UC_example")
+                    .set("snippet", TkChannelHttp.JSON.createObjectNode().put("title", "same")));
+            assertEquals(i == 2, auth.callback("upgrade", state, null));
+            assertEquals(1, auth.connections().size());
+            assertEquals(i == 2 ? "next" : "access", auth.accessToken(auth.requireConnection("client_a", WORK, target, false)));
+        }
+    }
+
+    @Test
+    void totalsRemainAvailableWithoutAnalyticsAndStatisticsNeverExpirePublishing() {
+        String target = request().getConnectionId();
+        org.springframework.data.redis.core.StringRedisTemplate redis = mock(org.springframework.data.redis.core.StringRedisTemplate.class, RETURNS_DEEP_STUBS);
+        when(redis.opsForValue().setIfAbsent(anyString(), eq("1"), any(java.time.Duration.class))).thenReturn(true);
+        TkYouTubeSubscriberClient client = mock(TkYouTubeSubscriberClient.class);
+        when(client.totals("access", "UC_example")).thenReturn(TkChannelHttp.JSON.createObjectNode().put("subscriberCount", "1230"));
+        TkOpenYouTubeSubscriberService service = new TkOpenYouTubeSubscriberService(access, auth, publish, client, redis, db);
+        com.fasterxml.jackson.databind.node.ObjectNode result = service.channel(target, false);
+        assertEquals("1230", result.at("/totals/subscriberCount").asText());
+        assertEquals("AUTH_REQUIRED", result.at("/report/state").asText());
+        verify(client, never()).daily(any(), any(), any(), any());
+        when(access.workspaceId()).thenReturn(WORK_OTHER);
+        assertThrows(TkOpenApiException.class, () -> service.channel(target, false));
+        when(access.workspaceId()).thenReturn(WORK);
+        db.update("UPDATE tk_open_youtube_connection SET token_expires_at=NULL");
+        when(google.refresh(any(), any(), any())).thenThrow(new TkSocialPlatformException("CHANNEL_HTTP_400", "failure", false, true, false));
+        assertNotEquals("OK", service.channel(target, true).path("state").asText());
+        assertEquals("AUTHORIZED", auth.connections().get(0).get("status"));
+    }
+
+    @Test
     void expiredOAuthStateCannotBeExchanged() {
         Map<String, Object> session = auth.create(null);
         String id = session.get("authSessionId").toString();
