@@ -143,6 +143,11 @@ public class TkChannelPublishService {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", String.valueOf(item.getId())); row.put("title", task.getTitle()); row.put("accountName", item.getAccountName());
             row.put("status", item.getStatus()); row.put("stage", item.getPlatformStatus()); row.put("url", item.getPublishUrl());
+            if (TkChannelProperties.YOUTUBE.equals(channel) && "SUCCESS".equals(item.getStatus())
+                    && item.getExternalPostId() != null && item.getExternalPostId().matches("[A-Za-z0-9_-]{11}")) {
+                row.put("youtubeVideoId", item.getExternalPostId());
+                row.put("publishedTime", item.getPublishedTime());
+            }
             row.put("errorCode", item.getErrorCode()); row.put("createTime", item.getCreateTime());
             safe.add(row);
         }

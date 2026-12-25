@@ -52,6 +52,16 @@ public class TkChannelAccountService {
     }
 
     public Map<String, String> redirect(String channel) {
+        return redirect(channel, null);
+    }
+
+    Map<String, String> authorizeComments(Long accountId) {
+        TkSocialAccountDO account = owned(TkChannelProperties.YOUTUBE, Objects.requireNonNull(accountId));
+        if ("DELETED".equals(account.getStatus())) throw new IllegalArgumentException("频道已解绑");
+        return redirect(TkChannelProperties.YOUTUBE, accountId);
+    }
+
+    private Map<String, String> redirect(String channel, Long commentsAccountId) {
         TkChannelProperties.Credentials cfg = properties.require(channel);
         cipher.validateKey();
         TkUserScope user = owner();
@@ -65,8 +75,11 @@ public class TkChannelAccountService {
         session.setPlatform(channel);
         session.setStatus("PENDING");
         session.setExpireTime(LocalDateTime.now().plusMinutes(10));
-        session.setPayloadCiphertext(cipher.encrypt(verifier, TkSocialAuthService.sessionContext(session)));
-        String url = oauth.authorization(channel, cfg, state, verifier);
+        // Bind an optional consent upgrade to its original account inside the encrypted PKCE session.
+        String payload = commentsAccountId == null ? verifier : "comments:" + commentsAccountId + ":" + verifier;
+        session.setPayloadCiphertext(cipher.encrypt(payload, TkSocialAuthService.sessionContext(session)));
+        String url = commentsAccountId == null ? oauth.authorization(channel, cfg, state, verifier)
+                : oauth.authorization(channel, cfg, state, verifier, " " + TkChannelOAuthClient.COMMENTS);
         sessions.insert(session);
         return TkChannelOAuthClient.params("authorizeUrl", url, "sessionId", session.getSessionId());
     }
@@ -120,7 +133,11 @@ public class TkChannelAccountService {
             try {
                 if (error != null || code == null || code.length() > 4096 || code.isEmpty()) throw new IllegalArgumentException();
                 stage = "DECRYPT_VERIFIER";
-                String verifier = cipher.decrypt(session.getPayloadCiphertext(), TkSocialAuthService.sessionContext(session));
+                String payload = cipher.decrypt(session.getPayloadCiphertext(), TkSocialAuthService.sessionContext(session));
+                boolean youtube = TkChannelProperties.YOUTUBE.equals(channel);
+                String[] upgrade = youtube && payload.startsWith("comments:") ? payload.split(":", 3) : null;
+                Long expectedAccount = upgrade == null ? null : Long.valueOf(upgrade[1]);
+                String verifier = upgrade == null ? payload : upgrade[2];
                 stage = "EXCHANGE_TOKEN";
                 JsonNode token = oauth.exchange(channel, properties.require(channel), code, verifier);
                 String access = required(token, "access_token"), refresh = required(token, "refresh_token");
@@ -128,6 +145,11 @@ public class TkChannelAccountService {
                 JsonNode profile = oauth.account(channel, access);
                 String external = required(profile, "id");
                 if (!external.matches("[A-Za-z0-9_-]{1,128}")) throw new IllegalArgumentException();
+                String granted = token.path("scope").asText("");
+                if (youtube && ((expectedAccount != null && !TkChannelOAuthClient.commentsGranted(granted))
+                        || (token.hasNonNull("scope") && !TkChannelOAuthClient.publishingGranted(granted)))) {
+                    throw new IllegalArgumentException("Missing YouTube permission");
+                }
                 if (session.getOpenClientId() != null) {
                     if (!TkChannelProperties.X.equals(channel)) throw new IllegalArgumentException("Unexpected channel");
                     openXAuth.assertClientPermission(session.getOpenClientId(), "x.auth");
@@ -145,6 +167,8 @@ public class TkChannelAccountService {
                 new TransactionTemplate(transactions).executeWithoutResult(status -> {
                     TkSocialAccountDO account = accounts.findExternal(session.getTenantId(), channel, external);
                     boolean existing = account != null;
+                    if (expectedAccount != null && (!existing || !expectedAccount.equals(account.getId())))
+                        throw new IllegalArgumentException("Channel mismatch");
                     if (existing && (!Objects.equals(account.getCompanyId(), session.getCompanyId())
                             || !Objects.equals(account.getCreator(), session.getCreator()))) throw new IllegalArgumentException();
                     if (!existing) {
@@ -154,9 +178,13 @@ public class TkChannelAccountService {
                     } else {
                         account = lock(account.getId(), session.getTenantId());
                         if (account == null) throw new IllegalArgumentException();
+                        if (expectedAccount != null && ("DELETED".equals(account.getStatus()) || !external.equals(account.getExternalAccountId())
+                                || !session.getCreator().equals(account.getCreator()) || !session.getCompanyId().equals(account.getCompanyId())))
+                            throw new IllegalArgumentException("Channel changed");
                     }
                     boolean x = TkChannelProperties.X.equals(channel);
                     account.setAccountType(x ? "X_USER" : "YOUTUBE_CHANNEL");
+                    if (youtube) account.setScopes(granted);
                     account.setAccountName(truncate(x ? profile.path("name").asText(external) : profile.path("snippet").path("title").asText(external)));
                     account.setUsername(x ? truncate(profile.path("username").asText()) : null);
                     account.setAccessTokenCiphertext(encrypt(account, access, refresh));
@@ -243,6 +271,7 @@ public class TkChannelAccountService {
         String access = new TransactionTemplate(transactions).execute(status -> {
             TkSocialAccountDO account = lock(requested.getId(), requested.getTenantId());
             if (account == null || !"AUTHORIZED".equals(account.getStatus())) return null;
+            if (TkChannelProperties.YOUTUBE.equals(account.getPlatform())) requested.setScopes(account.getScopes());
             JsonNode current;
             try { current = TkChannelHttp.JSON.readTree(cipher.decrypt(account.getAccessTokenCiphertext(), context(account))); }
             catch (Exception ex) { markReauth(account); return null; }
@@ -252,6 +281,10 @@ public class TkChannelAccountService {
                 String refresh = required(current, "refresh");
                 JsonNode renewed = oauth.refresh(account.getPlatform(), cfg, refresh);
                 String replacement = required(renewed, "access_token");
+                if (TkChannelProperties.YOUTUBE.equals(account.getPlatform()) && renewed.hasNonNull("scope")) {
+                    account.setScopes(renewed.path("scope").asText());
+                    requested.setScopes(account.getScopes());
+                }
                 account.setAccessTokenCiphertext(encrypt(account, replacement, renewed.path("refresh_token").asText(refresh)));
                 account.setTokenExpiresAt(expires(renewed));
                 accounts.updateById(account);

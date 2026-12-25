@@ -128,33 +128,43 @@
         <el-table-column label="创建时间" min-width="160">
           <template #default="{ row }">{{ row.createTime ? formatDate(new Date(row.createTime)) : '—' }}</template>
         </el-table-column>
-        <el-table-column label="操作" min-width="110">
+        <el-table-column label="操作" :min-width="isYoutube ? 190 : 110" :fixed="isYoutube ? 'right' : false">
           <template #default="{ row }">
             <el-link v-if="row.url" :href="row.url" target="_blank" rel="noopener noreferrer" type="primary">查看发布</el-link>
             <el-button v-else-if="row.status === 'REAUTH_REQUIRED' && canPublish && enabled" link type="primary" :loading="resuming === row.id" @click="resume(row.id)">继续发布</el-button>
             <span v-else-if="row.status === 'UNKNOWN'">平台内核实</span>
+            <el-button v-if="isYoutube && row.youtubeVideoId && enabled" class="manage-comments" type="primary" link @click="commentRecord = row">
+              <Icon icon="ep:chat-dot-round" class="mr-1" />评论管理
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
       <Pagination v-if="total" :total="total" v-model:page="query.pageNo" v-model:limit="query.pageSize" @pagination="loadHistory" />
+      <YouTubeCommentDrawer v-if="isYoutube && commentRecord" :key="commentRecord.id" ref="drawer" :record="commentRecord"
+        :can-write="canPublish" :can-authorize="canAuthorize" :authorizing="authorizing"
+        @authorize="authorizeComments" @close="commentRecord = undefined" />
     </section>
   </main>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { hasPermission } from '@/directives/permission/hasPermi'
 import TenantVisit from '@/layout/components/TenantVisit/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { getVisitTenantId } from '@/utils/auth'
 import { formatDate } from '@/utils/formatTime'
-import { channelApi, type Channel, type ChannelAccount, type ChannelRecord, type ChannelSubmission, type ChannelVideoUpload } from '@/api/tk/channelPublish'
+import { channelApi, youtubeComments, type Channel, type ChannelAccount, type ChannelRecord, type ChannelSubmission, type ChannelVideoUpload } from '@/api/tk/channelPublish'
 import { uploadSocialVideoToOss } from '@/api/tk/socialPublish'
 import type { TkGenerationTaskVO } from '@/api/tk/generation'
 import MetaGeneratedPicker from '../video-publish-center/components/MetaGeneratedPicker.vue'
 
 const props = defineProps<{ channel: Channel }>()
+const YouTubeCommentDrawer = defineAsyncComponent(() => import('./YouTubeCommentDrawer.vue'))
+const commentRecord = ref<ChannelRecord>()
+const drawer = ref<{ reload: () => Promise<void> }>()
+onDeactivated(() => { commentRecord.value = undefined })
 const api = channelApi(props.channel)
 const isYoutube = props.channel === 'youtube'
 const label = isYoutube ? 'YouTube' : 'X'
@@ -325,24 +335,34 @@ function endAuthorization() { window.clearInterval(authTimer); authorizing.value
 async function authorize() {
   if (needsTenant.value) return
   const popup = window.open('about:blank', '_blank', 'popup,width=560,height=720')
+  await beginAuthorization(popup)
+}
+function authorizeComments() {
+  if (needsTenant.value || !commentRecord.value || authorizing.value || !canPublish.value || !canAuthorize.value) return
+  return beginAuthorization(window.open('about:blank', '_blank', 'popup,width=560,height=720'), commentRecord.value.id)
+}
+async function beginAuthorization(popup: Window | null, recordId?: string) {
   if (!popup) { ElMessage.warning('请允许弹出授权窗口'); return }
   popup.opener = null
   authorizing.value = true
   try {
-    const session = await api.authorize()
+    const session = await (recordId ? youtubeComments(recordId).authorize() : api.authorize())
     if (stopped) { popup.close(); return }
     popup.location.replace(session.authorizeUrl)
     const started = Date.now()
     authTimer = window.setInterval(async () => {
       if (pollBusy || stopped) return
-      if (Date.now() - started > 11 * 60 * 1000) { endAuthorization(); return }
+      if (Date.now() - started > 10 * 60 * 1000) { endAuthorization(); ElMessage.warning('授权已过期，请重试'); return }
       pollBusy = true
       try {
         const status = await api.session(session.sessionId)
+        // Google can isolate the popup while consent is still pending. Trust the session status.
         if (stopped || status === 'PENDING' || status === 'PROCESSING') return
         endAuthorization()
-        if (status === 'SUCCESS') { await loadAccounts(); ElMessage.success('授权成功') }
-        else ElMessage.warning('授权未完成，请重新绑定')
+        if (status === 'SUCCESS') {
+          if (recordId && commentRecord.value?.id === recordId) await drawer.value?.reload()
+          await loadAccounts(); ElMessage.success('授权成功')
+        } else ElMessage.warning(recordId ? '评论授权未完成，请选择原频道并允许评论管理。原绑定未更改。' : '授权未完成，请重新绑定')
       } catch { endAuthorization() }
       finally { pollBusy = false }
     }, 2500)
@@ -408,6 +428,7 @@ onBeforeUnmount(() => { stopped = true; clearVideo(); clearPhotos(); endAuthoriz
 .section-heading { justify-content: space-between; margin-bottom: 12px; }
 .section-heading h2 { margin: 0; font-size: 16px; }
 .channel-section { padding: 20px 0; }
+.manage-comments { margin-left: 10px; vertical-align: middle; }
 .channel-section + .channel-section { border-top: 1px solid var(--el-border-color-light); }
 .channel-section .el-form { max-width: 680px; }
 .account-select { width: 320px; max-width: 100%; }

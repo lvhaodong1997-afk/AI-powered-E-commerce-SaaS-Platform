@@ -3,7 +3,7 @@
     <section class="legal-shell">
       <p class="eyebrow">ClipForge Studio</p>
       <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: December 15, 2026</p>
+      <p class="updated">Last updated: December 25, 2026</p>
 
       <article>
         <p>In this policy, “we”, “us”, and “our” refer to ClipForge Studio.</p>
@@ -50,11 +50,19 @@
         </p>
         <p>
           With the channel owner's permission, we also use <code>youtube.readonly</code> to read
-          video visibility, timestamps, metadata and basic counts; <code>youtube.force-ssl</code>
-          to read available comments and replies; and <code>yt-analytics.readonly</code> to read
-          non-monetary performance reports. The connected publishing application receives these
-          results for authorized workspace users. ClipForge Studio does not use these features to
-          write comments or access revenue data.
+          video visibility, timestamps, metadata and basic counts, and <code>yt-analytics.readonly</code>
+          for non-monetary performance reports. A connected publishing application can receive
+          authorized reports, available comments and replies for its workspace. We do not access revenue data.
+        </p>
+        <p>
+          Comment management in ClipForge Studio is optional. When you enable it,
+          <code>youtube.force-ssl</code> lets us display comments, replies, author names, avatars and
+          moderation status for your published videos. Only at your request, we send your comment or
+          reply to YouTube, edit or delete your channel's own comments, or approve or reject comments
+          on your videos. Rejecting a comment hides it and its replies. We do not store comment text
+          or author profiles in the comment activity history. This history records the workspace user,
+          local publishing record, action, time and outcome. You can continue using basic publishing
+          without enabling comment management.
         </p>
         <p>
           We store the channel ID and name, connection status, and token expiry with the connected

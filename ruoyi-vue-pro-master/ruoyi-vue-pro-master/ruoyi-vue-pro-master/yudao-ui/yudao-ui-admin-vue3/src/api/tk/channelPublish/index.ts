@@ -10,8 +10,38 @@ export interface ChannelRecord {
   status: string
   stage?: string
   url?: string
+  youtubeVideoId?: string
+  publishedTime?: number | string
   errorCode?: string
   createTime?: number | string
+}
+export type CommentAction = 'POST' | 'REPLY' | 'EDIT' | 'DELETE' | 'APPROVE' | 'REJECT'
+export interface YoutubeComment {
+  id: string
+  threadId: string
+  author: string
+  avatar?: string
+  text: string
+  publishedAt: string
+  likes?: number
+  mine: boolean
+  held: boolean
+  canReply: boolean
+  replyCount: number
+  pendingReplies?: YoutubeComment[]
+  review?: CommentFilters
+}
+export interface YoutubeActivity { action: CommentAction; outcome: string; created: number }
+export interface CommentFilters { held?: boolean; query?: string; page?: string; threadId?: string }
+export interface CommentChange { action: CommentAction; requestId: string; threadId?: string; commentId?: string; text?: string; review?: CommentFilters }
+export function youtubeComments(id: string) {
+  const base = `/tk/channel-publish/youtube/history/${id}/comments`
+  return {
+    authorize: () => request.post<{ authorizeUrl: string; sessionId: string }>({ url: base + '/authorize' }),
+    list: (data: CommentFilters) => request.post<{ state: string; items?: YoutubeComment[]; next?: string }>({ url: base + '/list', data, timeout: 95000 }),
+    change: (data: CommentChange) => request.post<{ state: string }>({ url: base + '/actions', data, timeout: 150000 }),
+    activity: () => request.get<YoutubeActivity[]>({ url: base + '/activity' })
+  }
 }
 export interface ChannelVideoUpload {
   id: string
