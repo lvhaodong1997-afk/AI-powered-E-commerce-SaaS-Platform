@@ -47,6 +47,10 @@ public class TkOssObjectStorageService implements TkOssObjectStorageClient {
     private TkOssObjectStorageService(TkGenerationProperties properties, TkGenerationProperties.Oss oss) {
         this.generationProperties = properties; this.fixedOss = oss;
     }
+
+    public static TkOssObjectStorageService forConfiguredBucket(TkGenerationProperties.Oss oss) {
+        return new TkOssObjectStorageService(null, oss);
+    }
     @javax.annotation.PostConstruct
     public void validateEnabledPublishConfiguration() { if (isPublishEnabled()) publishConfig(); }
     public boolean isPublishEnabled() {

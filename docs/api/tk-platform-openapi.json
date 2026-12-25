@@ -7328,6 +7328,35 @@
         }
       }
     },
+    "/admin-api/tk/open/v1/youtube/media/sources": {
+      "post": {
+        "tags": ["YouTube OpenAPI"],
+        "summary": "登记已开通工作区的 OSS 成片",
+        "security": [{"TkClientId": [], "TkTimestamp": [], "TkNonce": [], "TkSignature": []}],
+        "x-required-permission": "youtube.publish",
+        "parameters": [{
+          "name": "workspaceId", "in": "query", "required": true,
+          "schema": {"type": "string", "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"}
+        }],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["registrationKey", "objectKey", "fileSize", "etag"],
+            "properties": {
+              "registrationKey": {"type": "string", "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"},
+              "objectKey": {"type": "string", "maxLength": 512, "description": "原始 OSS 对象键，不是 URL"},
+              "fileSize": {"type": "integer", "format": "int64", "minimum": 12},
+              "etag": {"type": "string", "pattern": "^[a-fA-F0-9]{32}(-[0-9]{1,8})?$"}
+            }
+          }}}
+        },
+        "responses": {
+          "200": {"description": "code=0，data.status=READY，返回 mediaId 和 fileSize；未提交发布"},
+          "400": {"description": "YOUTUBE_DIRECT_SOURCE_UNAVAILABLE、MEDIA_SOURCE_CHANGED 或无效媒体"}
+        }
+      }
+    },
     "/admin-api/tk/open/v1/youtube/media/uploads": {
       "post": {
         "tags": [

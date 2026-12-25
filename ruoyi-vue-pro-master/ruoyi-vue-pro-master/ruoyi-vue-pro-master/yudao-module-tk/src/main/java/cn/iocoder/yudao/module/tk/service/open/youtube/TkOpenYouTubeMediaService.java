@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.tk.dal.mysql.openapi.TkOpenYouTubeMediaMapper;
 import cn.iocoder.yudao.module.tk.framework.config.TkGenerationProperties;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiIds;
 import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiException;
+import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiSigner;
 import cn.iocoder.yudao.module.tk.service.channel.TkOpenYouTubeAccess;
 import cn.iocoder.yudao.module.tk.service.upload.TkLocalUploadStorageService;
 import cn.iocoder.yudao.module.tk.service.upload.TkOssObjectStorageClient;
@@ -15,6 +16,7 @@ import cn.iocoder.yudao.module.tk.service.upload.TkOssPostPolicySigner;
 import cn.iocoder.yudao.module.tk.service.upload.TkOssPostPolicySigner.Policy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +24,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -29,6 +32,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -42,8 +46,50 @@ public class TkOpenYouTubeMediaService {
     private final TkLocalUploadStorageService localStorageService;
     private final TkGenerationProperties properties;
     private final TkOssObjectStorageClient ossObjectStorageService;
+    private final TkOpenYouTubeSource direct;
     @Value("${tk.open-api.publish.pull-url-expire-seconds:86400}")
     private int pullUrlExpireSeconds = 86400;
+
+    public Map<String, Object> registerSource(String registrationKey, String key, Long size, String etag) {
+        String client = access.requireClient("youtube.publish");
+        String workspace = access.workspaceId();
+        validateFile("finished-video.mp4", size, "video/mp4", null);
+        if (size < 12) throw TkOpenApiException.badRequest("MEDIA_FILE_INVALID", "mp4 header is missing");
+        String location = direct.location(client, workspace, key);
+        String suffix = TkOpenApiSigner.sha256Hex((client + "\n" + workspace + "\n" + registrationKey)
+                .getBytes(StandardCharsets.UTF_8)).substring(0, 48);
+        String upload = "source_" + suffix;
+        TkOpenYouTubeMediaDO existing = mediaMapper.selectByClientAndUploadId(client, upload);
+        if (existing != null) return registered(existing, workspace, key, size, etag, location);
+
+        direct.probe(location, key, size, etag);
+        LocalDateTime now = LocalDateTime.now();
+        TkOpenYouTubeMediaDO media = TkOpenYouTubeMediaDO.builder().uploadId(upload).mediaId("media_" + suffix)
+                .clientId(client).workspaceId(workspace).uploadMode(TkOpenYouTubeSource.MODE)
+                .fileName("finished-video.mp4").fileSize(size).contentType("video/mp4").objectKey(key)
+                .objectEtag(etag).fileUrl(location).uploadedSize(size).uploadedChunks("[]").status("READY")
+                .completedTime(now).expireTime(now.plusHours(expireHours())).build();
+        try {
+            mediaMapper.insert(media);
+        } catch (DuplicateKeyException ex) {
+            existing = mediaMapper.selectByClientAndUploadId(client, upload);
+            if (existing == null) throw ex;
+            return registered(existing, workspace, key, size, etag, location);
+        }
+        return completeResult(media);
+    }
+
+    private Map<String, Object> registered(TkOpenYouTubeMediaDO media, String workspace, String key, Long size,
+                                           String etag, String location) {
+        if (!TkOpenYouTubeSource.MODE.equals(media.getUploadMode()) || !workspace.equals(media.getWorkspaceId())
+                || !Objects.equals(key, media.getObjectKey()) || !Objects.equals(size, media.getFileSize())
+                || !Objects.equals(etag, media.getObjectEtag()) || !Objects.equals(location, media.getFileUrl())) {
+            throw TkOpenApiException.badRequest("MEDIA_SOURCE_CHANGED", "registered video identity does not match");
+        }
+        if (!"READY".equals(media.getStatus()) || media.getExpireTime() == null || media.getExpireTime().isBefore(LocalDateTime.now()))
+            throw TkOpenApiException.badRequest("MEDIA_UPLOAD_EXPIRED", "source registration has expired");
+        return completeResult(media);
+    }
 
     public Map<String, Object> create(String fileName, Long fileSize, String contentType, String sha256) {
         String clientId = access.requireClient("youtube.publish");
@@ -149,6 +195,9 @@ public class TkOpenYouTubeMediaService {
                 && !media.getSha256().equalsIgnoreCase(StrUtil.blankToDefault(sha256, "")))) {
             throw TkOpenApiException.badRequest("MEDIA_FILE_INVALID", "uploaded file metadata does not match");
         }
+        if (TkOpenYouTubeSource.MODE.equals(media.getUploadMode())) {
+            throw TkOpenApiException.badRequest("UPLOAD_MODE_INVALID", "this media uses a registered source");
+        }
         if ("READY".equals(media.getStatus())) return completeResult(media);
         requireUploading(media);
         if ("LOCAL".equals(media.getUploadMode())) {
@@ -235,6 +284,9 @@ public class TkOpenYouTubeMediaService {
                 || !java.util.Objects.equals(stored.getWorkspaceId(), media.getWorkspaceId())
                 || !java.util.Objects.equals(stored.getObjectKey(), media.getObjectKey())) {
             throw TkOpenApiException.notFound("MEDIA_NOT_FOUND", "media does not exist");
+        }
+        if (TkOpenYouTubeSource.MODE.equals(stored.getUploadMode())) {
+            return direct.readUrl(stored);
         }
         if ("OSS".equalsIgnoreCase(stored.getUploadMode()) && StrUtil.isNotBlank(stored.getObjectKey())
                 && stored.getObjectKey().startsWith(OBJECT_PREFIX + stored.getClientId() + "/")

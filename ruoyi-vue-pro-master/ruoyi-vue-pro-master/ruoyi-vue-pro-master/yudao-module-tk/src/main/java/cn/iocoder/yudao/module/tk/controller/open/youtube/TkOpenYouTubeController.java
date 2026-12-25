@@ -130,6 +130,12 @@ public class TkOpenYouTubeController {
     }
 
     @ApiAccessLog(enable = false)
+    @PostMapping("/media/sources")
+    public TkOpenApiResponse<Map<String, Object>> registerSource(@Valid @RequestBody MediaSource body) {
+        return TkOpenApiResponse.success(media.registerSource(body.registrationKey, body.objectKey, body.fileSize, body.etag));
+    }
+
+    @ApiAccessLog(enable = false)
     @PostMapping("/media/uploads")
     public TkOpenApiResponse<Map<String, Object>> createMedia(@Valid @RequestBody MediaCreate body) {
         return TkOpenApiResponse.success(media.create(body.fileName, body.fileSize, body.contentType, body.sha256));
@@ -190,5 +196,12 @@ public class TkOpenYouTubeController {
     @Data public static class MediaComplete {
         @NotNull @Positive private Long fileSize;
         @Pattern(regexp = "(?i)[a-f0-9]{64}") private String sha256;
+    }
+
+    @Data public static class MediaSource {
+        @NotNull @Pattern(regexp = "[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}") private String registrationKey;
+        @NotBlank @Size(max = 512) private String objectKey;
+        @NotNull @Positive private Long fileSize;
+        @NotNull @Pattern(regexp = "[A-Fa-f0-9]{32}(-[0-9]{1,8})?") private String etag;
     }
 }

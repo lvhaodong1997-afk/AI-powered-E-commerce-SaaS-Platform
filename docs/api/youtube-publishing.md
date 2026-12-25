@@ -36,6 +36,14 @@
 
 OSS 模式：向 `uploadUrl` 发送 multipart 表单，依次放入 `key=objectKey`、`policy`、`OSSAccessKeyId=fields.accessKeyId`、`Signature=fields.signature`、`success_action_status=200`、`x-oss-meta-sha256=fields.sha256`（存在时），最后放 `file`。成功后调用 `complete`。不要把 ClipForge 的签名头发给 OSS，也不要接受任意外链代替视频上传。
 
+### 已有 OSS 成片（按工作区开通）
+
+`POST /media/sources?workspaceId=<UUID>` 需要 `youtube.publish`。调用后端需先核验成片归属，提交 `registrationKey`（同一请求保留原小写 UUID）、`objectKey`（OSS 的原始对象键，不是 URL）、`fileSize`（字节）和 `etag`（去引号）。接口检查限定源桶的 12 字节读取、大小、ETag 和 MP4 文件头。成功返回 `READY`、`mediaId` 和 `fileSize`，无需分片或 `complete`；这不代表 YouTube 已收到视频。继续用原发布接口和原发布幂等键。
+
+默认不开放。服务端配置 `tk.youtube-open-api.direct-source.{client-id,workspace-id,origin,prefixes}`，绑定一个签名客户端、一个上游工作区和 OSS 原始 HTTPS 域名；`prefixes` 只包含该合作方的成片路径，需要以 `/` 结尾。优先使用仅对这些路径具备 `oss:GetObject` 的独立 RAM 凭据（通过生产密钥配置，不写仓库）；如不设置 `access-key-id` 和 `access-key-secret`，只在已配置的 OSS 桶与 `origin` 完全匹配时复用。媒体数据库不存签名链接；重试重新生成，只按原 ETag 读分段，不追随跳转。
+
+只有收到明确的 `YOUTUBE_DIRECT_SOURCE_UNAVAILABLE` 才能在提交发布前回退到上传会话。请求超时应重试同一个 `registrationKey`，不能把不确定结果当作未登记；`MEDIA_SOURCE_CHANGED` 表示对象有变更，停止并核对。首次开通用测试成片做登记与重复登记，不调用发布接口。停用时先关闭调用方的新登记路径，再等待存量任务结束。
+
 ## 提交发布任务
 
 `POST /publish/tasks` 必填 JSON 字段 `idempotencyKey`（1 至 128 个可见 ASCII 字符，随请求体签名）。可同时传 `Idempotency-Key` 请求头，但值必须一致。请求示例：
