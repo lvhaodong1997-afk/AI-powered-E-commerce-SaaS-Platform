@@ -914,7 +914,8 @@ def validate_share_redirect(url: str) -> None:
     parsed = urlparse(url)
     host = parsed.hostname or ''
     if (parsed.scheme != 'https' or parsed.username is not None or parsed.port not in (None, 443)
-            or not host.endswith(('.douyinvod.com', '.ctydoh.cn', '.qrstuvwxyzab.com'))
+            or not (host == 'v5-dy-ov-experiment.zjcdn.com'
+                    or host.endswith(('.douyinvod.com', '.ctydoh.cn', '.qrstuvwxyzab.com')))
             or not re.fullmatch(r'[a-z0-9.-]+', host)):
         raise ToolError('抖音视频跳转域名不在允许列表')
     addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)

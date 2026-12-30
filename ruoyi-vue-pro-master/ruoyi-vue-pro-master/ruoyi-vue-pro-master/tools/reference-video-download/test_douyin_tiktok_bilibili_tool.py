@@ -60,6 +60,20 @@ class CandidateVideoDownloadTest(unittest.TestCase):
                 legacy.assert_not_called()
                 self.assertFalse(any(p.is_file() for p in Path(tmp).rglob('*')))
 
+    def test_share_allows_only_observed_zjcdn_host_with_public_addresses(self):
+        host = 'v5-dy-ov-experiment.zjcdn.com'
+        public = (None, None, None, None, ('8.8.8.8', 443))
+        private = (None, None, None, None, ('127.0.0.1', 443))
+        with patch.object(tool.socket, 'getaddrinfo', return_value=[public]) as resolve:
+            tool.validate_share_redirect(f'https://{host}/video')
+            for other in ['other.zjcdn.com', 'sub.' + host, host + '.invalid']:
+                with self.assertRaises(tool.ToolError):
+                    tool.validate_share_redirect(f'https://{other}/video')
+            resolve.assert_called_once_with(host, 443, type=tool.socket.SOCK_STREAM)
+            resolve.return_value = [public, private]
+            with self.assertRaises(tool.ToolError):
+                tool.validate_share_redirect(f'https://{host}/video')
+
     def test_share_rejects_unsafe_redirects_and_oversize_video(self):
         for url in ['https://127.0.0.1/video', 'https://other.invalid/video', 'http://v.douyinvod.com/video',
                     'https://user@v.douyinvod.com/video', 'https://v.douyinvod.com:8000/video']:
