@@ -494,6 +494,17 @@ public class TkOpenVideoTranscriptExtractServiceImpl implements TkOpenVideoTrans
                 || StrUtil.startWithIgnoreCase(url, "https://"))) {
             throw new IllegalStateException("文件 URL 不是可下载的 HTTP 地址：" + url);
         }
+        // 对标解析已将视频写入文件存储，转写无需再经公网预览地址下载。
+        byte[] storedVideo = null;
+        try {
+            storedVideo = fileApi.getFileContentByUrl(url);
+        } catch (Exception ex) {
+            log.warn("[download][转写视频内部读取失败，回退 HTTP 下载，异常类型 {}]", ex.getClass().getSimpleName());
+        }
+        if (storedVideo != null && storedVideo.length > 0) {
+            FileUtil.writeBytes(storedVideo, target);
+            return target;
+        }
         TkGenerationProperties.RenderDownload renderDownload = generationProperties.getRenderDownload();
         String requestUrl = resolveDownloadUrl(url, renderDownload.getPublicBaseUrl(), renderDownload.getInternalBaseUrl());
         int timeoutMillis = Math.max(10, renderDownload.getTimeoutSeconds() == null

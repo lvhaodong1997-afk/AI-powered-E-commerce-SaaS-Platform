@@ -1,25 +1,32 @@
 package cn.iocoder.yudao.module.tk.service.reference;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.tk.controller.admin.reference.vo.TkOpenVideoTranscriptExtractCreateReqVO;
 import cn.iocoder.yudao.module.tk.controller.admin.reference.vo.TkOpenVideoTranscriptExtractRespVO;
 import cn.iocoder.yudao.module.tk.controller.admin.reference.vo.TkOpenVideoTranscriptExtractSyncRespVO;
 import cn.iocoder.yudao.module.tk.dal.dataobject.TkOpenVideoTranscriptTaskDO;
 import cn.iocoder.yudao.module.tk.dal.mysql.TkOpenVideoTranscriptTaskMapper;
 import cn.iocoder.yudao.module.tk.framework.config.TkGenerationProperties;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.Field;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -140,6 +147,63 @@ class TkOpenVideoTranscriptExtractServiceImplTest {
         service(mapper).createExtractTask(request);
 
         assertEquals("zh-CN", inserted.get().getTargetLanguage());
+    }
+
+    @Test
+    void usesStoredVideoWithoutRequestingBrokenPreviewUrl(@TempDir Path dir) throws Exception {
+        HttpServer gateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger requests = new AtomicInteger();
+        gateway.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(502, -1);
+            exchange.close();
+        });
+        gateway.start();
+        try {
+            String url = "http://127.0.0.1:" + gateway.getAddress().getPort() + "/tk/reference-videos/test.mp4";
+            byte[] video = {0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'};
+            FileApi storage = mock(FileApi.class);
+            when(storage.getFileContentByUrl(url)).thenReturn(video);
+            TkOpenVideoTranscriptExtractServiceImpl service = service(mock(TkOpenVideoTranscriptTaskMapper.class));
+            ReflectionTestUtils.setField(service, "fileApi", storage);
+            ReflectionTestUtils.setField(service, "generationProperties", new TkGenerationProperties());
+            Path target = dir.resolve("source-video.mp4");
+
+            ReflectionTestUtils.invokeMethod(service, "download", url, target.toFile());
+
+            assertArrayEquals(video, Files.readAllBytes(target));
+            assertEquals(0, requests.get());
+        } finally {
+            gateway.stop(0);
+        }
+    }
+
+    @Test
+    void fallsBackToHttpWhenStoredVideoIsUnavailable(@TempDir Path dir) throws Exception {
+        byte[] video = {0, 0, 0, 24, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'};
+        HttpServer gateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        gateway.createContext("/video.mp4", exchange -> {
+            exchange.sendResponseHeaders(200, video.length);
+            exchange.getResponseBody().write(video);
+            exchange.close();
+        });
+        gateway.start();
+        try {
+            String url = "http://127.0.0.1:" + gateway.getAddress().getPort() + "/video.mp4";
+            FileApi storage = mock(FileApi.class);
+            when(storage.getFileContentByUrl(url)).thenReturn(null).thenThrow(new IllegalStateException("unavailable"));
+            TkOpenVideoTranscriptExtractServiceImpl service = service(mock(TkOpenVideoTranscriptTaskMapper.class));
+            ReflectionTestUtils.setField(service, "fileApi", storage);
+            ReflectionTestUtils.setField(service, "generationProperties", new TkGenerationProperties());
+
+            for (String filename : List.of("missing.mp4", "unavailable.mp4")) {
+                Path target = dir.resolve(filename);
+                ReflectionTestUtils.invokeMethod(service, "download", url, target.toFile());
+                assertArrayEquals(video, Files.readAllBytes(target));
+            }
+        } finally {
+            gateway.stop(0);
+        }
     }
 
     @Test
