@@ -26,6 +26,7 @@ import asyncio
 import base64
 import html as html_lib
 import importlib
+import ipaddress
 import json
 import os
 import re
@@ -40,7 +41,7 @@ import urllib.request
 import uuid
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
 
 
@@ -68,6 +69,10 @@ SOURCE_URL_PATTERN = re.compile(r"https?://[A-Za-z0-9._~:/?#@\[\]!$&'()*+,;=%-]+
 
 class ToolError(RuntimeError):
     """Expected operational error shown cleanly to CLI/API callers."""
+
+
+class SourceUnavailable(ToolError):
+    """Terminal download error: the Java caller must not retry via HTML."""
 
 
 _REPO_ROOT: Path | None = None
@@ -814,7 +819,8 @@ def is_explicit_non_video_content_type(content_type: str | None) -> bool:
 
 def has_video_container_signature(file_path: Path) -> bool:
     try:
-        head = file_path.read_bytes()[:VIDEO_SIGNATURE_BYTES]
+        with file_path.open('rb') as stream:
+            head = stream.read(VIDEO_SIGNATURE_BYTES)
     except OSError:
         return False
     if not head:
@@ -826,7 +832,8 @@ def has_video_container_signature(file_path: Path) -> bool:
 
 def looks_like_risk_or_html_page(file_path: Path) -> bool:
     try:
-        head = file_path.read_bytes()[:VIDEO_SIGNATURE_BYTES]
+        with file_path.open('rb') as stream:
+            head = stream.read(VIDEO_SIGNATURE_BYTES)
     except OSError:
         return False
     text = head.decode("utf-8", errors="ignore").strip().lower()
@@ -886,6 +893,83 @@ async def merge_video_audio(video_url: str, audio_url: str, output_path: Path, h
             raise ToolError(result.stderr.strip() or "ffmpeg merge failed")
 
 
+def share_playback_url(html: str, video_id: str) -> str:
+    marker = re.search(r'\b_ROUTER_DATA\s*=\s*', html)
+    if not marker:
+        raise ToolError('抖音分享页未提供作品数据')
+    data, _ = json.JSONDecoder().raw_decode(html, marker.end())
+    page = data['loaderData']['video_(id)/page']
+    for item in page['videoInfoRes']['item_list']:
+        if str(item.get('aweme_id')) != video_id or item.get('images'):
+            continue
+        for url in item['video']['play_addr']['url_list']:
+            parsed = urlparse(url)
+            if (parsed.scheme == 'https' and parsed.netloc == 'aweme.snssdk.com'
+                    and parsed.path == '/aweme/v1/playwm/'):
+                return url
+    raise ToolError('抖音分享页未提供当前作品的公开视频地址')
+
+
+def validate_share_redirect(url: str) -> None:
+    parsed = urlparse(url)
+    host = parsed.hostname or ''
+    if (parsed.scheme != 'https' or parsed.username is not None or parsed.port not in (None, 443)
+            or not host.endswith(('.douyinvod.com', '.ctydoh.cn', '.qrstuvwxyzab.com'))
+            or not re.fullmatch(r'[a-z0-9.-]+', host)):
+        raise ToolError('抖音视频跳转域名不在允许列表')
+    addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    if not addresses or not all(ipaddress.ip_address(addr[4][0]).is_global for addr in addresses):
+        raise ToolError('抖音视频跳转地址不可用')
+
+
+class ShareRedirectHandler(urllib.request.HTTPRedirectHandler):
+    max_redirections = 3
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_share_redirect(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def copy_limited(response: BinaryIO, output: BinaryIO, limit: int) -> None:
+    while chunk := response.read(128 * 1024):
+        limit -= len(chunk)
+        if limit < 0:
+            raise SourceUnavailable('视频超过下载大小限制')
+        output.write(chunk)
+
+
+def copy_douyin_share(video_id: str, output: BinaryIO) -> None:
+    # The public mobile share page includes the requested item's original playback address.
+    proxy = configured_proxy()
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({'https': proxy} if proxy else {}),
+                                        ShareRedirectHandler())
+    client.addheaders = [('User-Agent', 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Mobile Safari/537.36')]
+    with client.open(f'https://www.iesdouyin.com/share/video/{video_id}/', timeout=10) as response:
+        html = response.read(2 * 1024 * 1024).decode('utf-8')
+    url = share_playback_url(html, video_id)
+    with client.open(url, timeout=15) as response:
+        if response.status != 200 or is_explicit_non_video_content_type(response.headers.get('Content-Type')):
+            raise ToolError('抖音分享页未返回完整视频')
+        copy_limited(response, output, int(os.getenv('TK_REFERENCE_MAX_BYTES', 500 * 1024 * 1024)))
+        size = response.headers.get('Content-Length')
+        if size and int(size) != output.tell():
+            raise ToolError('抖音视频下载不完整')
+
+
+def download_douyin_share(video_id: str, out_dir: Path) -> dict[str, Any]:
+    folder = out_dir / 'douyin_video'
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f'reference_douyin_{video_id}.mp4'
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        partial = Path(tmp) / 'video.part'
+        with partial.open('wb') as output:
+            copy_douyin_share(video_id, output)
+        validate_downloaded_video_file(partial)
+        partial.replace(target)
+    return {'path': str(target), 'cached': False, 'engine': 'douyin-share',
+            'data': {'platform': 'douyin', 'type': 'video', 'video_id': video_id}}
+
+
 async def download_media(
     url: str,
     out_dir: Path,
@@ -893,6 +977,19 @@ async def download_media(
     prefix: str = "",
 ) -> dict[str, Any]:
     url = normalize_source_url(url)
+    # Java has already resolved short links. Do not change standalone or other platform downloads.
+    match = re.fullmatch(r'https://www\.douyin\.com/video/([0-9]{15,20})/?', url)
+    if prefix == 'reference' and match:
+        try:
+            return await asyncio.to_thread(download_douyin_share, match.group(1), out_dir)
+        except SourceUnavailable:
+            raise
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403, 404, 410):
+                raise SourceUnavailable(f'抖音公开视频请求失败 HTTP {exc.code}') from exc
+            print(f'Douyin share unavailable (HTTP {exc.code})', file=sys.stderr)
+        except (OSError, ToolError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            print(f'Douyin share unavailable ({type(exc).__name__})', file=sys.stderr)
     if is_douyin_url(url):
         try:
             return download_with_ytdlp(
@@ -1521,6 +1618,9 @@ def main() -> None:
             command_serve(args)
         else:
             parser.error(f"Unknown command: {args.command}")
+    except SourceUnavailable as exc:
+        print(f'error: {exc}', file=sys.stderr)
+        raise SystemExit(3) from exc
     except ToolError as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

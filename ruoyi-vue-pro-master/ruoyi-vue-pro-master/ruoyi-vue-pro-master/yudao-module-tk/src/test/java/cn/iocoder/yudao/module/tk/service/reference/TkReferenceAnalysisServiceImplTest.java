@@ -51,6 +51,16 @@ import static org.mockito.Mockito.when;
 class TkReferenceAnalysisServiceImplTest {
 
     @Test
+    void marksDependentStagesSkippedOnlyWhenSourceAnalysisNeverReachedAi() {
+        TkReferenceAnalysisServiceImpl service = new TkReferenceAnalysisServiceImpl();
+        TkReferenceAnalysisDO record = TkReferenceAnalysisDO.builder().status("FAILED")
+                .failReason("AI 对标分析失败：真实对标视频内容解析失败：HTTP 403").build();
+        assertEquals("SKIPPED", ReflectionTestUtils.invokeMethod(service, "resolveDependentStageStatus", record, 0));
+        record.setFailReason("AI provider failed");
+        assertEquals("FAILED", ReflectionTestUtils.invokeMethod(service, "resolveDependentStageStatus", record, 0));
+    }
+
+    @Test
     void validateScriptOptionForGenerationUsesTaskOwnershipWithoutUserScope() {
         TkReferenceAnalysisServiceImpl service = new TkReferenceAnalysisServiceImpl();
         TkReferenceScriptOptionMapper scriptOptionMapper = mock(TkReferenceScriptOptionMapper.class);

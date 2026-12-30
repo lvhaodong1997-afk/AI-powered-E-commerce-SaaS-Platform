@@ -167,6 +167,27 @@ class TkReferenceVideoContentServiceImplTest {
     }
 
     @Test
+    void terminalDownloadErrorDoesNotRetryThroughHtml() throws Exception {
+        Path script = tempDir.resolve("denied.py");
+        Files.writeString(script, "print('error: HTTP 403')\nraise SystemExit(3)\n");
+        TkReferenceVideoContentServiceImpl service = serviceWithWorkDir(tempDir);
+        serviceConfig(service).getReferenceDownload().setScriptPath(script.toString());
+        serviceConfig(service).getReferenceDownload().setScriptRepo(null);
+        InvocationTargetException error = assertThrows(InvocationTargetException.class,
+                () -> invokeResolveSourceVideo(service, "http://127.0.0.1:1/page", tempDir.toFile(), 2L));
+        assertTrue(error.getCause().getMessage().contains("403"));
+        assertFalse(error.getCause().getMessage().contains("HTML"));
+    }
+
+    @Test
+    void preservesDownloadDenialWithoutDisplayingRequestParameters() {
+        String message = ReflectionTestUtils.invokeMethod(serviceWithWorkDir(tempDir), "scriptError",
+                "HTTP状态错误: 403, URL: https://www.douyin.com/?private=example\nerror: 程序出现异常，请检查错误信息。");
+        assertTrue(message.contains("403"));
+        assertFalse(message.contains("private"));
+    }
+
+    @Test
     void frameSecondCandidatesFallBackToSafePositions() throws Exception {
         List<Integer> candidates = invokeFrameSecondCandidates(serviceWithWorkDir(tempDir), 17, 18L);
 

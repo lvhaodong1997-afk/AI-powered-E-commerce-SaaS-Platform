@@ -752,6 +752,7 @@ const stageStatusLabel = (status?: string) => {
     SUCCESS: '已完成',
     RUNNING: '分析中',
     FAILED: '失败',
+    SKIPPED: '未执行',
     WAITING: '待生成'
   }
   return status ? labels[status] || status : '-'

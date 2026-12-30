@@ -724,6 +724,9 @@ public class TkReferenceAnalysisServiceImpl implements TkReferenceAnalysisServic
 
     private String resolveDependentStageStatus(TkReferenceAnalysisDO analysis, int count) {
         if (STATUS_FAILED.equals(analysis.getStatus())) {
+            if (count == 0 && StrUtil.contains(analysis.getFailReason(), TkReferenceVideoContentService.SOURCE_FAILURE)) {
+                return "SKIPPED";
+            }
             return STATUS_FAILED;
         }
         if (!STATUS_SUCCESS.equals(analysis.getStatus())) {

@@ -1,8 +1,11 @@
 import asyncio
+import io
+import json
 import os
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -10,6 +13,60 @@ import douyin_tiktok_bilibili_tool as tool
 
 
 class CandidateVideoDownloadTest(unittest.TestCase):
+
+    def test_public_share_selects_only_matching_video(self):
+        playback = 'https://aweme.snssdk.com/aweme/v1/playwm/?video_id=example'
+        items = [{'aweme_id': '999', 'video': {'play_addr': {'url_list': ['https://example.org/ad.mp4']}}},
+                 {'aweme_id': 123, 'video': {'play_addr': {'url_list': [playback]}}}]
+        data = {'loaderData': {'video_layout': None, 'video_(id)/page': {'videoInfoRes': {'item_list': items}}}}
+        html = '<script>window._ROUTER_DATA = ' + json.dumps(data) + ';</script>'
+        self.assertEqual(playback, tool.share_playback_url(html, '123'))
+        with self.assertRaises(tool.ToolError):
+            tool.share_playback_url(html, '456')
+        with self.assertRaises(tool.ToolError):
+            tool.share_playback_url(html, '999')
+
+    def test_reference_download_prefers_share_page_and_preserves_contract(self):
+        video = b'\x00\x00\x00\x18ftypisom'
+        def copy(video_id, output):
+            self.assertEqual('7724212500150163914', video_id)
+            output.write(video)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tool, 'copy_douyin_share', copy), \
+                patch.object(tool, 'download_with_ytdlp') as legacy:
+            result = asyncio.run(tool.download_media('https://www.douyin.com/video/7724212500150163914',
+                                                     Path(tmp), prefix='reference'))
+            self.assertEqual(video, Path(result['path']).read_bytes())
+            self.assertEqual('7724212500150163914', result['data']['video_id'])
+            legacy.assert_not_called()
+
+    def test_share_fallback_removes_invalid_file(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(tool, 'copy_douyin_share', side_effect=lambda _, f: f.write(b'<html>')), \
+                patch.object(tool, 'download_with_ytdlp', return_value={'engine': 'yt-dlp'}):
+            result = asyncio.run(tool.download_media('https://www.douyin.com/video/7724212500150163914',
+                                                     Path(tmp), prefix='reference'))
+            self.assertEqual('yt-dlp', result['engine'])
+            self.assertFalse(any(p.is_file() for p in Path(tmp).rglob('*')))
+
+    def test_share_does_not_retry_access_denial_or_size_limit(self):
+        for failure in [tool.urllib.error.HTTPError('https://example.org/?private=1', 403, '', {}, None),
+                        tool.SourceUnavailable('视频超过下载大小限制')]:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(tool, 'copy_douyin_share', side_effect=failure), \
+                    patch.object(tool, 'download_with_ytdlp') as legacy:
+                with self.assertRaises(tool.SourceUnavailable) as raised:
+                    asyncio.run(tool.download_media('https://www.douyin.com/video/7724212500150163914',
+                                                    Path(tmp), prefix='reference'))
+                self.assertNotIn('private', str(raised.exception))
+                legacy.assert_not_called()
+                self.assertFalse(any(p.is_file() for p in Path(tmp).rglob('*')))
+
+    def test_share_rejects_unsafe_redirects_and_oversize_video(self):
+        for url in ['https://127.0.0.1/video', 'https://other.invalid/video', 'http://v.douyinvod.com/video',
+                    'https://user@v.douyinvod.com/video', 'https://v.douyinvod.com:8000/video']:
+            with self.assertRaises(tool.ToolError):
+                tool.validate_share_redirect(url)
+        with self.assertRaises(tool.SourceUnavailable):
+            tool.copy_limited(io.BytesIO(b'12345'), io.BytesIO(), 4)
 
     def test_normalizes_douyin_share_text_to_short_url(self):
         share_text = (

@@ -51,6 +51,10 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
     private static final int MIN_OPENING_CLIP_SECONDS = 1;
     private static final int MAX_OPENING_CLIP_SECONDS = 10;
     private static final int VIDEO_SIGNATURE_BYTES = 64;
+    private static final int DOWNLOAD_UNAVAILABLE_EXIT = 3;
+    private static final String DOWNLOAD_ACTION = "app08 视频下载脚本";
+    private static final java.util.regex.Pattern DOWNLOAD_HTTP_ERROR = java.util.regex.Pattern.compile(
+            "HTTP(?:状态错误| Error)?[:： ]+([1-5][0-9]{2})\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final java.util.regex.Pattern SOURCE_URL_PATTERN = java.util.regex.Pattern
             .compile("https?://[A-Za-z0-9._~:/?#@\\[\\]!$&'()*+,;=%-]+", java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final java.util.regex.Pattern DOUYIN_VIDEO_ID_PATH_PATTERN = java.util.regex.Pattern
@@ -80,7 +84,7 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
             return new TkReferenceVideoContent(sourceUrl, previewVideoUrl, coverUrl,
                     metadata.durationSeconds, metadata.resolution, frames);
         } catch (Exception ex) {
-            throw new IllegalStateException("真实对标视频内容解析失败：" + ex.getMessage(), ex);
+            throw new IllegalStateException(SOURCE_FAILURE + ex.getMessage(), ex);
         }
     }
 
@@ -159,7 +163,7 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
         if (isScriptDownloadEnabled()) {
             try {
                 return downloadByApp08Script(sourceUrl, taskDir);
-            } catch (NonVideoSourceException ex) {
+            } catch (SourceUnavailableException ex) {
                 throw ex;
             } catch (Exception ex) {
                 scriptError = ex;
@@ -220,6 +224,9 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
         }
         builder.environment().put("PYTHONIOENCODING", "utf-8");
         builder.environment().put("PYTHONUTF8", "1");
+        if (config.getMaxDownloadBytes() != null && config.getMaxDownloadBytes() > 0) {
+            builder.environment().put("TK_REFERENCE_MAX_BYTES", config.getMaxDownloadBytes().toString());
+        }
         if (repo != null) {
             builder.environment().put("DOUYIN_TIKTOK_API_REPO", repo.toString());
         }
@@ -235,7 +242,9 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
 
         String output;
         try {
-            output = runProcess(builder, scriptTimeoutSeconds(), "app08 视频下载脚本");
+            output = runProcess(builder, scriptTimeoutSeconds(), DOWNLOAD_ACTION);
+        } catch (SourceUnavailableException ex) {
+            throw ex;
         } catch (Exception ex) {
             throw new IllegalStateException(ex.getMessage(), ex);
         }
@@ -249,7 +258,7 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
 
         File downloaded = resolveDownloadedFile(root.path("path").asText(""), taskDir);
         if (!isSupportedVideoFile(downloaded)) {
-            throw new NonVideoSourceException(buildNonVideoSourceMessage(root, downloaded));
+            throw new SourceUnavailableException(buildNonVideoSourceMessage(root, downloaded));
         }
         assertUsableDownloadedVideo(downloaded);
         String resolvedVideoUrl = firstNotBlank(extractScriptVideoUrl(root), sourceUrl);
@@ -716,6 +725,9 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
         }
         String output = outputFuture.get(5, TimeUnit.SECONDS);
         if (process.exitValue() != 0) {
+            if (DOWNLOAD_ACTION.equals(action) && process.exitValue() == DOWNLOAD_UNAVAILABLE_EXIT) {
+                throw new SourceUnavailableException(scriptError(output));
+            }
             throw new IllegalStateException(action + "失败：" + scriptError(output));
         }
         return output;
@@ -814,6 +826,16 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
         String normalized = logText(output);
         if (StrUtil.isBlank(normalized)) {
             return "没有错误输出";
+        }
+        java.util.regex.Matcher http = DOWNLOAD_HTTP_ERROR.matcher(normalized);
+        while (http.find()) {
+            String status = http.group(1);
+            if ("401".equals(status) || "403".equals(status)) {
+                return "平台拒绝访问视频（HTTP " + status + "），请确认作品允许公开访问";
+            }
+            if ("404".equals(status) || "410".equals(status)) {
+                return "未找到视频资源（HTTP " + status + "），请检查作品链接是否有效";
+            }
         }
         if (isNetworkTimeoutText(readable) || isNetworkTimeoutText(normalized)) {
             return "平台请求连接超时，请确认后端机器可访问 TikTok/抖音，或配置 TK_REFERENCE_DOWNLOAD_PROXY=http://host:port 后重试";
@@ -982,6 +1004,12 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
         return null;
     }
 
+    private static class SourceUnavailableException extends IllegalStateException {
+        SourceUnavailableException(String message) {
+            super(message);
+        }
+    }
+
     private static class SourceVideo {
 
         private final File file;
@@ -990,14 +1018,6 @@ public class TkReferenceVideoContentServiceImpl implements TkReferenceVideoConte
         private SourceVideo(File file, String resolvedVideoUrl) {
             this.file = file;
             this.resolvedVideoUrl = resolvedVideoUrl;
-        }
-
-    }
-
-    private static class NonVideoSourceException extends IllegalStateException {
-
-        private NonVideoSourceException(String message) {
-            super(message);
         }
 
     }
