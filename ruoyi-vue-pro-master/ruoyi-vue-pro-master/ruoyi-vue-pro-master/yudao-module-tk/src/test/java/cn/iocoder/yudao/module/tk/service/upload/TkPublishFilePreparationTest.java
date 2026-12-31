@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.tk.service.upload;
 
 import cn.iocoder.yudao.module.tk.framework.config.TkGenerationProperties;
+import cn.iocoder.yudao.module.tk.service.tiktok.TkTiktokMediaTransfer;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,7 +20,7 @@ class TkPublishFilePreparationTest {
         TkPublishFilePreparationService prepare = new TkPublishFilePreparationService(); ReflectionTestUtils.setField(prepare, "storage", storage); ReflectionTestUtils.setField(prepare, "mediaService", mediaService);
         assertTrue(prepare.prepareOpen(media, "c1").startsWith("https://tkpublish.fnn.net.cn/tk/open-api/c1/publish-copies/"));
         verify(mediaService).prepareForScheduledPublish(media);
-        verify(target).uploadFile(anyString(), eq(local), eq(1_000_000_000L), eq("video/mp4"));
+        verify(target).uploadFile(anyString(), eq(local), eq(TkTiktokMediaTransfer.CONTENT_POSTING_VIDEO_MAX_BYTES), eq("video/mp4"));
     }
     @Test void copyIsReusedAndConcurrentWaiterDoesNotCopyTwice() throws Exception {
         TkOssObjectStorageService storage = mock(TkOssObjectStorageService.class), source = mock(TkOssObjectStorageService.class), target = mock(TkOssObjectStorageService.class);

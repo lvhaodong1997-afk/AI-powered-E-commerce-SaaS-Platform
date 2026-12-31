@@ -292,11 +292,29 @@ public class TkOssObjectStorageService implements TkOssObjectStorageClient {
 
     /** Signed origin request, streamed with both a byte cap and a wall-clock deadline. */
     public void downloadToFile(String objectKey, Path destination, ObjectMetadata expected, long maxBytes) {
+        boolean success = false;
+        try {
+            readObject(objectKey, expected, maxBytes, input -> {
+                try (OutputStream output = Files.newOutputStream(destination)) {
+                    return copyBounded(input, output, maxBytes);
+                }
+            });
+            success = true;
+        } finally {
+            if (!success) try { Files.deleteIfExists(destination); } catch (IOException ignored) { }
+        }
+    }
+
+    @FunctionalInterface
+    public interface ObjectReader {
+        long read(InputStream input) throws IOException;
+    }
+
+    public void readObject(String objectKey, ObjectMetadata expected, long maxBytes, ObjectReader reader) {
         if (expected == null || StrUtil.isBlank(expected.getEtag()) || expected.getContentLength() <= 0
                 || expected.getContentLength() > maxBytes) throw new IllegalArgumentException("OSS 文件信息无效");
         HttpURLConnection connection = null;
         ScheduledFuture<?> deadline = null;
-        boolean success = false;
         try {
             connection = openTransfer("GET", objectKey, "");
             connection.setRequestProperty("If-Match", expected.getEtag());
@@ -305,16 +323,14 @@ public class TkOssObjectStorageService implements TkOssObjectStorageClient {
             if (connection.getResponseCode() != 200) throw new IllegalStateException("读取 OSS 视频失败");
             requireIdentity(expected, new ObjectMetadata(connection.getContentLengthLong(), null,
                     connection.getHeaderField("ETag"), connection.getHeaderField("x-oss-version-id")));
-            try (InputStream input = connection.getInputStream(); OutputStream output = Files.newOutputStream(destination)) {
-                long copied = copyBounded(input, output, maxBytes);
+            try (InputStream input = connection.getInputStream()) {
+                long copied = reader.read(input);
                 if (copied != expected.getContentLength()) throw new IllegalArgumentException("OSS 视频大小已改变");
             }
-            success = true;
         } catch (IOException ex) { throw new IllegalStateException("读取 OSS 视频失败或超时"); }
         finally {
             if (deadline != null) deadline.cancel(false);
             if (connection != null) connection.disconnect();
-            if (!success) try { Files.deleteIfExists(destination); } catch (IOException ignored) { }
         }
     }
 
@@ -384,6 +400,25 @@ public class TkOssObjectStorageService implements TkOssObjectStorageClient {
         if ("private".equals(acl)) return true;
         if (java.util.Arrays.asList("default", "public-read", "public-read-write").contains(acl)) return false;
         throw new IllegalStateException("OSS 对象读取权限响应无效");
+    }
+
+    /** Only the staging key can be written with a browser policy. Keep verified bytes private. */
+    public void copyPrivateVideo(String sourceKey, String targetKey, ObjectMetadata identity) {
+        if (identity == null || StrUtil.isBlank(identity.getEtag()) || identity.getContentLength() < 16
+                || identity.getContentLength() > 100_000_000 || identity.getSha256() == null
+                || !identity.getSha256().matches("[0-9a-f]{64}"))
+            throw new IllegalArgumentException("Invalid private video identity");
+        String source = "/" + bucket() + "/" + encodePath(sourceKey);
+        if (StrUtil.isNotBlank(identity.getVersionId())) source += "?versionId=" + encodeQuery(identity.getVersionId());
+        java.util.Map<String, String> headers = new java.util.TreeMap<>();
+        headers.put("x-oss-copy-source", source);
+        headers.put("x-oss-copy-source-if-match", identity.getEtag());
+        headers.put("x-oss-object-acl", "private");
+        headers.put("x-oss-metadata-directive", "REPLACE");
+        headers.put("Content-Type", "video/mp4");
+        headers.put("x-oss-meta-sha256", identity.getSha256());
+        if (!copyRequest("PUT", targetKey, "", headers, "").contains("<CopyObjectResult"))
+            throw new IllegalStateException("Private video copy failed");
     }
 
     /** Conditional server-side OSS copy. Source credentials are never put in a URL. */

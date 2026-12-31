@@ -28,18 +28,31 @@ public class TkOpenMetaMedia {
     private final JdbcTemplate db;
     private final TransactionTemplate transactions;
     private final TkOpenMetaAccess access;
+    private final TkOpenMetaOss oss;
 
     public Map<String, Object> start(String platform, String contentType, long size, String hash) {
+        return start(platform, contentType, size, hash, false);
+    }
+
+    public Map<String, Object> start(String platform, String contentType, long size, String hash, boolean preferOss) {
         TkOpenMetaAccess.Scope s = access.require(platform, "publish");
         validate(contentType, size, hash);
-        access.baseUrl();
-        Path root = root();
-        if (!Files.isWritable(root)) throw TkOpenApiException.unavailable("META_MEDIA_UNAVAILABLE", "Private storage is not writable");
-        String id = TkOpenApiIds.next("metamedia");
+        boolean direct = preferOss && "video/mp4".equals(contentType);
+        String id = TkOpenApiIds.next(direct ? "metaoss" : "metamedia");
+        Map<String, Object> ticket = Collections.emptyMap();
+        if (direct) {
+            if (size < 16) throw invalid("The video is not MP4");
+            ticket = oss.ticket(id, size, hash);
+        } else {
+            access.baseUrl();
+            if (!Files.isWritable(root())) throw storageError();
+        }
         db.update("INSERT INTO tk_open_meta_media (id,client_id,workspace_id,platform,content_type,file_size,sha256,status,expires_at) "
                 + "VALUES (?,?,?,?,?,?,?,'UPLOADING',?)", id, s.clientId, s.workspaceId, platform, contentType, size, hash,
                 LocalDateTime.now().plusHours(24));
-        return status(s, id);
+        Map<String, Object> plan = status(s, id);
+        plan.putAll(ticket);
+        return plan;
     }
 
     static void validate(String type, long size, String hash) {
@@ -52,6 +65,7 @@ public class TkOpenMetaMedia {
 
     public void chunk(String platform, String id, int index, byte[] bytes) {
         TkOpenMetaAccess.Scope s = access.require(platform, "publish");
+        if (TkOpenMetaOss.direct(id)) throw invalid("This upload uses OSS");
         transactions.executeWithoutResult(tx -> {
             Map<String, Object> row = find(s, id, true);
             requireUploading(row);
@@ -79,6 +93,18 @@ public class TkOpenMetaMedia {
 
     public Map<String, Object> complete(String platform, String id) {
         TkOpenMetaAccess.Scope s = access.require(platform, "publish");
+        if (TkOpenMetaOss.direct(id)) {
+            Map<String, Object> row = find(s, id, false);
+            if (!"READY".equals(row.get("status"))) {
+                requireUploading(row);
+                if (!"video/mp4".equals(row.get("content_type"))) throw invalid("Invalid video");
+                oss.complete(id, size(row), str(row, "sha256"));
+                db.update("UPDATE tk_open_meta_media SET status='READY'" + SCOPED
+                        + " AND status='UPLOADING' AND expires_at>CURRENT_TIMESTAMP(3)", s.args(id));
+            }
+            ready(s, id);
+            return status(s, id);
+        }
         return transactions.execute(tx -> {
             Map<String, Object> row = find(s, id, true);
             if (!"READY".equals(row.get("status"))) {
@@ -95,6 +121,12 @@ public class TkOpenMetaMedia {
         if (!"READY".equals(row.get("status")) || !time(row, "expires_at").isAfter(LocalDateTime.now()))
             throw invalid("Media is not ready or has expired");
         return row;
+    }
+
+    String pullUrl(TkOpenMetaAccess.Scope scope, String id) {
+        Map<String,Object> row = ready(scope, id);
+        if (!"video/mp4".equals(row.get("content_type"))) throw invalid("Invalid video");
+        return oss.pull(id);
     }
 
     Path file(String id) {
@@ -152,8 +184,13 @@ public class TkOpenMetaMedia {
                 + "(SELECT 1 FROM tk_open_meta_task t WHERE t.media_id=m.id AND t.status IN ('PENDING','PROCESSING')) LIMIT 100", String.class)) {
             transactions.executeWithoutResult(tx -> {
                 if (db.update("UPDATE tk_open_meta_media SET status='EXPIRED' WHERE id=? AND expires_at<CURRENT_TIMESTAMP(3)", id) != 1) return;
-                Path dir = directory(id);
                 try {
+                    if (TkOpenMetaOss.direct(id)) {
+                        oss.cleanup(id);
+                        db.update("DELETE FROM tk_open_meta_media WHERE id=? AND status='EXPIRED'", id);
+                        return;
+                    }
+                    Path dir = directory(id);
                     if (Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
                         try (DirectoryStream<Path> entries = Files.newDirectoryStream(dir)) {
                             for (Path entry : entries) Files.delete(entry);
@@ -161,7 +198,7 @@ public class TkOpenMetaMedia {
                         Files.delete(dir);
                     }
                     db.update("DELETE FROM tk_open_meta_media WHERE id=? AND status='EXPIRED'", id);
-                } catch (IOException ex) { log.warn("Could not clean expired Meta media: id={}", id); }
+                } catch (IOException | RuntimeException ex) { log.warn("Could not clean expired Meta media: id={}", id); }
             });
         }
     }
@@ -169,7 +206,7 @@ public class TkOpenMetaMedia {
     private Map<String, Object> status(TkOpenMetaAccess.Scope s, String id) {
         Map<String, Object> row = find(s, id, false);
         String status = time(row, "expires_at").isAfter(LocalDateTime.now()) ? str(row, "status") : "EXPIRED";
-        return result("uploadId", id, "workspaceId", s.workspaceId, "status", status, "uploadMode", "LOCAL",
+        return result("uploadId", id, "workspaceId", s.workspaceId, "status", status, "uploadMode", TkOpenMetaOss.direct(id) ? "OSS" : "LOCAL",
                 "chunkSize", CHUNK, "totalChunks", total(size(row)), "fileSize", size(row), "expireTime", time(row, "expires_at"),
                 "mediaId", "READY".equals(status) ? id : null);
     }
@@ -194,7 +231,7 @@ public class TkOpenMetaMedia {
     }
     private static int total(long size) { return (int) ((size + CHUNK - 1) / CHUNK); }
     private static long size(Map<String, Object> row) { return ((Number) row.get("file_size")).longValue(); }
-    private static String hex(byte[] bytes) {
+    static String hex(byte[] bytes) {
         StringBuilder result = new StringBuilder(bytes.length * 2);
         for (byte b : bytes) result.append(Character.forDigit((b & 255) >>> 4, 16)).append(Character.forDigit(b & 15, 16));
         return result.toString();

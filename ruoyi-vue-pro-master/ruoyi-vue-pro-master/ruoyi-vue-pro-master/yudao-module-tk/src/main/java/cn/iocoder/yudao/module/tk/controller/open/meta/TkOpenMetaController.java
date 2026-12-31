@@ -82,7 +82,7 @@ public class TkOpenMetaController {
     @PostMapping("/media/uploads")
     @ApiAccessLog(enable = false)
     public TkOpenApiResponse<Map<String, Object>> startUpload(@PathVariable("platform") String platform, @Valid @RequestBody Upload request) {
-        return TkOpenApiResponse.success(media.start(platform, request.getContentType(), request.getFileSize(), request.getSha256()));
+        return TkOpenApiResponse.success(media.start(platform, request.getContentType(), request.getFileSize(), request.getSha256(), request.isPreferOss()));
     }
 
     @GetMapping("/media/uploads/{id}")
@@ -160,6 +160,7 @@ public class TkOpenMetaController {
 
     @Data
     public static class Upload {
+        private boolean preferOss;
         @NotBlank private String contentType;
         @NotNull @Positive private Long fileSize;
         @NotBlank @Pattern(regexp = "[0-9a-f]{64}") private String sha256;

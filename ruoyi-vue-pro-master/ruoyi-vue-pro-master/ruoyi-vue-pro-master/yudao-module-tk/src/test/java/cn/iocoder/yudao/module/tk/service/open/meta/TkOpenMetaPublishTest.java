@@ -32,6 +32,16 @@ class TkOpenMetaPublishTest {
     @TempDir Path root;
 
     @Test
+    void ossVideoHasAnIndependentIdAndCannotBePublishedAsAnImage() {
+        String oss = MEDIA.replace("metamedia_", "metaoss_");
+        for (String platform : new String[]{"facebook","instagram"}) {
+            assertDoesNotThrow(() -> TkOpenMetaPublish.validate(platform, oss, "VIDEO", "caption", "k", "k"));
+            assertThrows(TkOpenApiException.class, () -> TkOpenMetaPublish.validate(platform, oss, "IMAGE", "", "k", "k"));
+            assertThrows(IllegalArgumentException.class, () -> TkOpenMetaPublish.verifyTicket(oss + ":101", 100));
+        }
+    }
+
+    @Test
     void requiresExactWorkspaceAndSignedIdempotency() {
         assertEquals(WORKSPACE, TkOpenMetaAccess.workspace("workspaceId=" + WORKSPACE));
         assertThrows(TkOpenApiException.class, () -> TkOpenMetaAccess.workspace("workspaceId=" + WORKSPACE + "&workspaceId=" + WORKSPACE));
@@ -70,7 +80,7 @@ class TkOpenMetaPublishTest {
         when(access.privateRoot()).thenReturn(root);
         PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any(TransactionDefinition.class))).thenAnswer(i -> new SimpleTransactionStatus());
-        TkOpenMetaMedia service = new TkOpenMetaMedia(db, new TransactionTemplate(manager), access);
+        TkOpenMetaMedia service = new TkOpenMetaMedia(db, new TransactionTemplate(manager), access, mock(TkOpenMetaOss.class));
         Map<String, Object> row = result("id", MEDIA, "status", "UPLOADING", "expires_at", LocalDateTime.now().plusHours(1),
                 "file_size", jpeg.length, "sha256", sha.toString(), "content_type", "image/jpeg");
         when(db.queryForList(contains("client_id=? AND workspace_id=? AND platform=?"), eq(MEDIA), eq("client"),

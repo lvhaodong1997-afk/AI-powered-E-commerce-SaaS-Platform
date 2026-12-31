@@ -63,7 +63,7 @@ public class TkOpenMetaPublish {
         if (previous != null) return replay(previous, hash);
         auth.token(s, auth.connection(s, connectionId));
         if (mediaId != null) {
-            access.baseUrl();
+            if (!TkOpenMetaOss.direct(mediaId)) access.baseUrl();
             String expected = "IMAGE".equals(type) ? "image/jpeg" : "video/mp4";
             if (!expected.equals(media.ready(s, mediaId).get("content_type")))
                 throw TkOpenApiException.badRequest("META_MEDIA_INVALID", "mediaType does not match the upload");
@@ -89,7 +89,8 @@ public class TkOpenMetaPublish {
             throw TkOpenApiException.badRequest("META_IDEMPOTENCY_INVALID", "Provide a signed idempotencyKey matching the optional header");
         if (text.length() > 2200 || !("TEXT".equals(type)
                 ? TkOpenMetaAccess.FACEBOOK.equals(platform) && mediaId == null && !text.trim().isEmpty()
-                : ("IMAGE".equals(type) || "VIDEO".equals(type)) && mediaId != null && mediaId.matches("metamedia_[0-9a-f]{32}")))
+                : ("IMAGE".equals(type) || "VIDEO".equals(type)) && mediaId != null
+                    && (mediaId.matches("metamedia_[0-9a-f]{32}") || ("VIDEO".equals(type) && TkOpenMetaOss.direct(mediaId)))))
             throw TkOpenApiException.badRequest("META_PUBLISH_INVALID", "Unsupported platform, mediaType, text or mediaId combination");
     }
 
@@ -151,7 +152,8 @@ public class TkOpenMetaPublish {
             Map<String, Object> conn = auth.connection(s, str(row, "connection_id"));
             String token = auth.token(s, conn);
             String mediaId = str(row, "media_id");
-            String url = mediaId == null ? null : mediaUrl(platform, id, mediaId);
+            String url = mediaId == null ? null : TkOpenMetaOss.direct(mediaId)
+                    ? media.pullUrl(s, mediaId) : mediaUrl(platform, id, mediaId);
             invoked = true;
             r = provider.advance(TkOpenMetaAccess.provider(platform), str(conn, "external_id"), token, str(row, "media_type"),
                     str(row, "body_text"), url, str(row, "container_id"), str(row, "platform_status"));

@@ -56,11 +56,24 @@ public final class TkOssPostPolicySigner {
     public static Policy signPrivatePhoto(String id,String secret,String key,long size,int seconds,
                                           String contentType,String sha256,Clock clock) {
         if(size<1 || size>20L*1024*1024) throw new IllegalArgumentException("photo size invalid");
+        return signPrivate(id,secret,key,size,seconds,contentType,sha256,clock,"");
+    }
+
+    public static Policy signPrivateVideo(String id, String secret, String bucket, String key, long size,
+                                          String sha256, Clock clock) {
+        if (size < 16 || size > 100_000_000 || sha256 == null || !sha256.matches("[0-9a-f]{64}"))
+            throw new IllegalArgumentException("Invalid video metadata");
+        return signPrivate(id, secret, key, size, 1800, "video/mp4", sha256, clock,
+                ",[\"eq\",\"$bucket\",\"" + escapeJson(bucket) + "\"],[\"eq\",\"$x-oss-forbid-overwrite\",\"true\"]");
+    }
+
+    private static Policy signPrivate(String id, String secret, String key, long size, int seconds,
+                                      String contentType, String sha256, Clock clock, String conditions) {
         String expiration=OSS_EXPIRATION_FORMATTER.format(Instant.now(clock).plusSeconds(Math.max(1,Math.min(1800,seconds))));
         String meta=sha256==null || sha256.isBlank()?"":",[\"eq\",\"$x-oss-meta-sha256\",\""+escapeJson(sha256.toLowerCase())+"\"]";
         String json="{\"expiration\":\""+expiration+"\",\"conditions\":[[\"eq\",\"$key\",\""+escapeJson(key)+"\"],"
                 +"[\"content-length-range\","+size+","+size+"],[\"eq\",\"$x-oss-object-acl\",\"private\"],"
-                +"[\"eq\",\"$Content-Type\",\""+escapeJson(contentType)+"\"]"+meta+"]}";
+                +"[\"eq\",\"$Content-Type\",\""+escapeJson(contentType)+"\"]"+meta+conditions+"]}";
         String encoded=Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
         return new Policy(id,encoded,signature(encoded,secret),expiration);
     }

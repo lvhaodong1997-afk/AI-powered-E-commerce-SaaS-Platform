@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.tk.service.social.auth.TkSocialTokenCipher;
 import cn.iocoder.yudao.module.tk.service.social.platform.TkSocialPlatformClient;
 import cn.iocoder.yudao.module.tk.service.social.platform.TkSocialPlatformException;
 import cn.iocoder.yudao.module.tk.service.social.stats.TkSocialStatsCollector;
+import cn.iocoder.yudao.module.tk.service.upload.TkOssObjectStorageService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
@@ -72,6 +73,7 @@ class TkOpenMetaStatsTest {
         context.registerBean(ObjectMapper.class, () -> json);
         context.registerBean(TransactionTemplate.class, () -> mock(TransactionTemplate.class));
         context.getBeanFactory().registerSingleton("callbacks", mock(TkOpenApiCallbackService.class));
+        context.getBeanFactory().registerSingleton("tkOssObjectStorageService", mock(TkOssObjectStorageService.class));
         context.registerBean(TkSocialPlatformClient.class, () -> new TkSocialPlatformClient(social, this::graph));
         context.register(TkSocialTokenCipher.class, TkOpenMetaController.class);
         context.scan(TkOpenMetaAccess.class.getPackage().getName());
