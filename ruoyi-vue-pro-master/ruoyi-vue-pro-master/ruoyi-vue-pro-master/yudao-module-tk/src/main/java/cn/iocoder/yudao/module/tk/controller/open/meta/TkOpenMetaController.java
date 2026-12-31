@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.tk.framework.openapi.TkOpenApiResponse;
 import cn.iocoder.yudao.module.tk.service.open.meta.TkOpenMetaAuth;
 import cn.iocoder.yudao.module.tk.service.open.meta.TkOpenMetaMedia;
 import cn.iocoder.yudao.module.tk.service.open.meta.TkOpenMetaPublish;
+import cn.iocoder.yudao.module.tk.service.open.meta.TkOpenMetaStats;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -32,6 +33,7 @@ public class TkOpenMetaController {
     private final TkOpenMetaAuth auth;
     private final TkOpenMetaMedia media;
     private final TkOpenMetaPublish publish;
+    private final TkOpenMetaStats stats;
 
     @PostMapping("/auth/sessions")
     @ApiAccessLog(enable = false)
@@ -57,6 +59,18 @@ public class TkOpenMetaController {
     @ApiAccessLog(enable = false)
     public TkOpenApiResponse<List<Map<String, Object>>> connections(@PathVariable("platform") String platform) {
         return TkOpenApiResponse.success(auth.connections(platform));
+    }
+
+    @GetMapping({"/connections/{id}/stats", "/connections/{id}/profile"})
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<Map<String, Object>> stats(@PathVariable("platform") String platform, @PathVariable("id") String id) {
+        return TkOpenApiResponse.success(stats.connection(platform, id));
+    }
+
+    @PostMapping("/connections/{id}/stats/sync")
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<Map<String, Object>> syncStats(@PathVariable("platform") String platform, @PathVariable("id") String id) {
+        return stats(platform, id);
     }
 
     @DeleteMapping("/connections/{id}")
@@ -103,6 +117,30 @@ public class TkOpenMetaController {
     @ApiAccessLog(enable = false)
     public TkOpenApiResponse<Map<String, Object>> task(@PathVariable("platform") String platform, @PathVariable("id") String id) {
         return TkOpenApiResponse.success(publish.get(platform, id));
+    }
+
+    @GetMapping("/publish/tasks/{id}/insights")
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<Map<String, Object>> insights(@PathVariable("platform") String platform, @PathVariable("id") String id) {
+        return TkOpenApiResponse.success(stats.task(platform, id));
+    }
+
+    @PostMapping("/publish/tasks/{id}/insights/sync")
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<Map<String, Object>> syncInsights(@PathVariable("platform") String platform, @PathVariable("id") String id) {
+        return insights(platform, id);
+    }
+
+    @PostMapping("/publish/tasks/insights/batch")
+    @ApiAccessLog(enable = false)
+    public TkOpenApiResponse<List<Map<String, Object>>> batchInsights(@PathVariable("platform") String platform,
+                                                                      @RequestBody InsightsBatch request) {
+        return TkOpenApiResponse.success(stats.batch(platform, request.getTaskIds()));
+    }
+
+    @Data
+    public static class InsightsBatch {
+        private List<String> taskIds;
     }
 
     @GetMapping("/provider-media/{id:metatask_[0-9a-f]+}")

@@ -53,10 +53,20 @@ public class TkSocialStatsCollector {
     }
 
     public List<TkSocialStatsMetric> media(TkSocialAccountDO account,TkSocialPublishDetailDO detail,String token,String mediaType) {
+        return media(account, detail, token, mediaType, false);
+    }
+
+    public List<TkSocialStatsMetric> openMedia(TkSocialAccountDO account, TkSocialPublishDetailDO detail, String token, String mediaType) {
+        return media(account, detail, token, mediaType, true);
+    }
+
+    private List<TkSocialStatsMetric> media(TkSocialAccountDO account, TkSocialPublishDetailDO detail, String token,
+                                           String mediaType, boolean openApi) {
         if (!"SUCCESS".equals(detail.getStatus())) throw new IllegalArgumentException("仅已发布成功的明细支持统计");
         String platform=account.getPlatform(); requirePlatform(platform);
         if (!Objects.equals(platform,detail.getPlatform())) throw new IllegalArgumentException("发布平台不匹配");
-        if ("FACEBOOK_PAGE".equals(platform) && "VIDEO".equals(mediaType)) return facebookVideo(detail,token);
+        if ("FACEBOOK_PAGE".equals(platform) && "VIDEO".equals(mediaType))
+            return facebookVideo(detail, token, openApi ? account.getExternalAccountId() : null);
         String id="INSTAGRAM".equals(platform)?detail.getExternalMediaId():detail.getExternalPostId();
         // Facebook video/photo object can expose basic engagement, but is not a Page post.
         boolean facebookObjectOnly="FACEBOOK_PAGE".equals(platform) && blank(id);
@@ -84,7 +94,8 @@ public class TkSocialStatsCollector {
             result.add(field(platform,id,token,"comments","comments.limit(0).summary(true)","media","comments","summary","total_count"));
             result.add(field(platform,id,token,"shares","shares","media","shares","count"));
             // Do not send post metrics to a photo/video ID or substitute removed video/impression metrics.
-            result.add(facebookObjectOnly?TkSocialStatsMetric.missing("views",null,"media","UNKNOWN"):
+            result.add(openApi && "TEXT".equals(mediaType) ? TkSocialStatsMetric.missing("views",null,"media","UNSUPPORTED") :
+                    facebookObjectOnly?TkSocialStatsMetric.missing("views",null,"media","UNKNOWN"):
                     insight(platform,id,token,"views","post_media_view"));
             result.add(TkSocialStatsMetric.missing("reach",null,"media","UNSUPPORTED"));
             result.add(TkSocialStatsMetric.missing("saves",null,"media","UNSUPPORTED"));
@@ -92,24 +103,29 @@ public class TkSocialStatsCollector {
         return result;
     }
 
-    private List<TkSocialStatsMetric> facebookVideo(TkSocialPublishDetailDO detail,String token) {
+    private List<TkSocialStatsMetric> facebookVideo(TkSocialPublishDetailDO detail, String token, String openPageId) {
         String video=detail.getExternalMediaId();
         if (blank(video)) return unavailableMedia("UNKNOWN","PUBLISHED_ID_MISSING",false);
         List<TkSocialStatsMetric> result=new ArrayList<>();
         result.add(field("FACEBOOK_PAGE",video,token,"likes","likes.limit(0).summary(true)","video","likes","summary","total_count"));
         result.add(field("FACEBOOK_PAGE",video,token,"comments","comments.limit(0).summary(true)","video","comments","summary","total_count"));
-        result.add(read("views","blue_reels_play_count","video",()->insightValue(
-                client.statisticsVideoInsights(video,token,"blue_reels_play_count"),"blue_reels_play_count")));
-        result.add(read("reach","total_video_impressions_unique","video",()->insightValue(
-                client.statisticsVideoInsights(video,token,"total_video_impressions_unique"),"total_video_impressions_unique")));
+        // The Open API counts replays. Keep the original metric definitions for persisted admin snapshots.
+        result.add(videoInsight(video, token, "views", openPageId == null ? "blue_reels_play_count" : "fb_reels_total_plays"));
+        result.add(videoInsight(video, token, "reach", openPageId == null ? "total_video_impressions_unique" : "post_impressions_unique"));
         // The publisher historically stores video_id in external_post_id for Reels. Resolve the real post.
         TkSocialStatsMetric shares=read("shares","shares","post",()->{
             String post=client.statisticsFields("FACEBOOK_PAGE",video,token,"post_id").path("post_id").asText(null);
+            if (openPageId != null && post != null && post.contains("_") && !post.startsWith(openPageId + "_"))
+                return new Sample(com.fasterxml.jackson.databind.node.NullNode.getInstance(),"current");
             if (!blank(post) && !post.equals(video)) return new Sample(client.statisticsFields("FACEBOOK_PAGE",post,token,"shares").path("shares").path("count"),"current");
             return new Sample(com.fasterxml.jackson.databind.node.NullNode.getInstance(),"current");
         });
         result.add(shares); result.add(TkSocialStatsMetric.missing("saves",null,"video","UNSUPPORTED"));
         return result;
+    }
+
+    private TkSocialStatsMetric videoInsight(String video, String token, String key, String source) {
+        return read(key, source, "video", () -> insightValue(client.statisticsVideoInsights(video, token, source), source));
     }
 
     private TkSocialStatsMetric field(String platform,String id,String token,String key,String source,String scope,String... path) {

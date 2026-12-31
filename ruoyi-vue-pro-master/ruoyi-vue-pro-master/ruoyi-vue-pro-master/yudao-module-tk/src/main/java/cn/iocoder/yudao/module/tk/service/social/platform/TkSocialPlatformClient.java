@@ -166,6 +166,24 @@ public class TkSocialPlatformClient {
     }
 
     /** Statistics reads are intentionally separate from the publishing state machine. */
+    public TkSocialPlatformClient statisticsReader(Runnable beforeRead) {
+        return new TkSocialPlatformClient(properties, (method, url, params, token, mutation) -> {
+            if (mutation || !"GET".equals(method)) throw new IllegalStateException("Statistics clients are read-only");
+            beforeRead.run();
+            return transport.request(method, url, params, token, false);
+        });
+    }
+
+    public String statisticsIdentity(String platform, String accessToken) {
+        if ("INSTAGRAM".equals(platform)) {
+            JsonNode me = call("GET", ig("me"), map("fields", "user_id"), accessToken, false);
+            return me.path("user_id").asText(me.path("id").asText(null));
+        }
+        if ("FACEBOOK_PAGE".equals(platform))
+            return call("GET", fb("me"), map("fields", "id"), accessToken, false).path("id").asText(null);
+        throw rejected("PLATFORM_INVALID", "不支持的平台");
+    }
+
     public JsonNode statisticsFields(String platform,String objectId,String accessToken,String fields) {
         properties.requireEnabled(); statisticsId(platform,objectId);
         if (!Arrays.asList("INSTAGRAM","FACEBOOK_PAGE").contains(platform)) throw rejected("PLATFORM_INVALID","不支持的平台");
